@@ -1,8 +1,8 @@
 # Set these to the desired values
 ARTIFACT_ID=k8s-debug-mode-operator
-VERSION=1.1.0
+VERSION=1.1.1
 IMAGE=cloudogu/${ARTIFACT_ID}:${VERSION}
-GOTAG=1.26.0
+GOTAG=1.26.12
 MAKEFILES_VERSION=10.6.0
 ADDITIONAL_CLEAN=dist-clean
 MOCKERY_VERSION=v2.53.3

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.1.1] - 2026-12-21
+### Security
+- [#22] Update Go to 1.26.12 to fix CVE-2026-111943
+
 ## [v1.1.0] - 2026-09-15
 ### Added
 - [#17] add german translation for usage.md
