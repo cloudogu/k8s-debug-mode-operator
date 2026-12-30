@@ -1,6 +1,6 @@
 #!groovy
 
-@Library('github.com/cloudogu/ces-build-lib@4.2.0')
+@Library('github.com/cloudogu/ces-build-lib@6.3.0')
 import com.cloudogu.ces.cesbuildlib.*
 
 // Creating necessary git objects
@@ -12,9 +12,9 @@ github = new GitHub(this, git)
 changelog = new Changelog(this)
 Docker docker = new Docker(this)
 gpg = new Gpg(this, docker)
-goVersion = "1.26.12"
+goVersion = "1.27.5"
 makefile = new Makefile(this)
-debugModeCrdVersion="0.1.1"
+debugModeCrdVersion="1.1.0"
 
 // Configuration of repository
 repositoryOwner = "cloudogu"
@@ -141,18 +141,6 @@ void gitWithCredentials(String command) {
             returnStdout: true
         )
     }
-}
-
-void stageLintK8SResources() {
-    String kubevalImage = "cytopia/kubeval:0.13"
-    String controllerVersion = makefile.getVersion()
-
-    docker
-            .image(kubevalImage)
-            .inside("-v ${WORKSPACE}/target:/data -t --entrypoint=")
-                    {
-                        sh "kubeval /data/${repositoryName}_${controllerVersion}.yaml --ignore-missing-schemas"
-                    }
 }
 
 void stageStaticAnalysisReviewDog() {

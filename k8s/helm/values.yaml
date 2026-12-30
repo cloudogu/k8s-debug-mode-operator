@@ -12,14 +12,10 @@ manager:
   env:
     logLevel: debug
     stage: production
-    helmClientTimeoutMins: "15"
-    rollbackReleaseTimeoutMins: "15"
-    healthSyncIntervalMins: "2"
-  resources:
-    limits:
-      cpu: 500m
-      memory: 128Mi
-    requests:
-      cpu: 10m
-      memory: 64Mi
+  resourceLimits:
+    cpu: 500m
+    memory: 128Mi
+  resourceRequests:
+    cpu: 10m
+    memory: 64Mi
   replicas: 1

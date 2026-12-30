@@ -5,6 +5,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- [#24] Update Go to 1.27.5
+- [#24] Update Go dependencies, including the k8s libraries to v0.37.4 and `controller-runtime` to v0.25.3
+- [#24] Update makefiles to 11.5.0, `ces-build-lib` to 6.3.0 and `golangci-lint` to v2.16.0
+- [#24] Upgrade mockery to v3 and regenerate all mocks
+- [#24] Use version 1.1.0 of `k8s-debug-mode-operator-crd` in the integration pipeline
+
+### Removed
+- [#24] Remove the dependency on `k8s-component-operator`
+- [#24] Remove unused code and the unused Make target `helm-repo-config`
+- [#24] Remove the Helm values `helmClientTimeoutMins`, `rollbackReleaseTimeoutMins` and `healthSyncIntervalMins` (`manager.env`), which had no effect
+
+### Fixed
+- [#24] Report an error when creating the Kubernetes client fails instead of ignoring it
+- [#24] Apply the resource requests and limits from `values.yaml`; the deployment read them from different keys
+- [#24] Write stage, log level and image pull policy to the correct Helm values in development builds
 
 ## [v1.1.1] - 2026-12-21
 ### Security

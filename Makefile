@@ -2,11 +2,10 @@
 ARTIFACT_ID=k8s-debug-mode-operator
 VERSION=1.1.1
 IMAGE=cloudogu/${ARTIFACT_ID}:${VERSION}
-GOTAG=1.26.12
-MAKEFILES_VERSION=10.6.0
+GOTAG=1.27.5
+MAKEFILES_VERSION=11.5.0
 ADDITIONAL_CLEAN=dist-clean
-MOCKERY_VERSION=v2.53.3
-LINT_VERSION?=v2.9.0
+LINT_VERSION?=v2.16.0
 
 K8S_COMPONENT_SOURCE_VALUES = ${HELM_SOURCE_DIR}/values.yaml
 K8S_COMPONENT_TARGET_VALUES = ${HELM_TARGET_DIR}/values.yaml
@@ -29,34 +28,25 @@ include build/make/k8s-controller.mk
 
 ##@ Deployment
 
-.PHONY: helm-repo-config
-helm-repo-config: ## Creates a configMap and a secret for the helm repo connection from env var HELM_REPO_ENDPOINT and either HELM_REPO_USERNAME & HELM_REPO_PASSWORD or HELM_AUTH_BASE64.
-	@kubectl create configmap debug-mode-operator-helm-repository --namespace=ecosystem --from-literal=endpoint=${HELM_REPO_ENDPOINT} --from-literal=schema=oci --from-literal=plainHttp=${HELM_REPO_PLAIN_HTTP}
-	@if [ -z ${HELM_AUTH_BASE64} ]; then \
-	  	echo "Using fields HELM_REPO_USERNAME & HELM_REPO_PASSWORD to create secret!" ;\
-		kubectl create secret generic debug-mode-operator-helm-registry --namespace=ecosystem --from-literal=config.json='{"auths": {"${HELM_REPO_ENDPOINT}": {"auth": "$(shell printf "%s:%s" "${HELM_REPO_USERNAME}" "${HELM_REPO_PASSWORD}" | base64 -w0)"}}}' ;\
-	else \
-		echo "Using field HELM_AUTH_BASE64 to create secret!" ;\
-		kubectl create secret generic debug-mode-operator-helm-registry --namespace=ecosystem --from-literal=config.json='{"auths": {"${HELM_REPO_ENDPOINT}": {"auth": "${HELM_AUTH_BASE64}"}}}' ;\
-	fi
-
 .PHONY: template-stage
 template-stage: $(BINARY_YQ)
 	@if [[ ${STAGE} == "development" ]]; then \
   		echo "Setting STAGE env in deployment to ${STAGE}!" ;\
-		$(BINARY_YQ) -i e ".env.stage=\"${STAGE}\"" ${K8S_COMPONENT_TARGET_VALUES} ;\
+		$(BINARY_YQ) -i e ".manager.env.stage=\"${STAGE}\"" ${K8S_COMPONENT_TARGET_VALUES} ;\
 	fi
 
 .PHONY: template-log-level
 template-log-level: $(BINARY_YQ)
-	@echo "Setting LOG_LEVEL env in deployment to ${LOG_LEVEL}!"
-	@$(BINARY_YQ) -i e ".env.logLevel=\"${LOG_LEVEL}\"" ${K8S_COMPONENT_TARGET_VALUES}
+	@if [[ ${STAGE} == "development" && -n "${LOG_LEVEL}" ]]; then \
+  		echo "Setting LOG_LEVEL env in deployment to ${LOG_LEVEL}!" ;\
+		$(BINARY_YQ) -i e ".manager.env.logLevel=\"${LOG_LEVEL}\"" ${K8S_COMPONENT_TARGET_VALUES} ;\
+	fi
 
 .PHONY: template-image-pull-policy
 template-image-pull-policy: $(BINARY_YQ)
 	@if [[ ${STAGE} == "development" ]]; then \
   		echo "Setting PULL POLICY to always!" ;\
-		$(BINARY_YQ) -i e ".imagePullPolicy=\"Always\"" ${K8S_COMPONENT_TARGET_VALUES} ;\
+		$(BINARY_YQ) -i e ".manager.imagePullPolicy=\"Always\"" ${K8S_COMPONENT_TARGET_VALUES} ;\
 	fi
 
 .PHONY: helm-values-update-image-version

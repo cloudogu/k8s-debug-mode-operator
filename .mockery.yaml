@@ -1,4 +1,19 @@
-inpackage: True
-testonly: True
-with-expecter: True
-keeptree: False
+# Configuration for mockery v3 (https://vektra.github.io/mockery/v3/configuration/).
+all: true
+recursive: true
+template: testify
+template-data:
+  unroll-variadic: true
+include-auto-generated: false
+
+dir: "{{.InterfaceDir}}"
+filename: "mocks_test.go"
+pkgname: "{{.SrcPackageName}}"
+structname: "{{.Mock}}{{.InterfaceName | firstUpper}}"
+
+exclude-subpkg-regex:
+  - "vendor"
+
+packages:
+  github.com/cloudogu/k8s-debug-mode-operator:
+    config: {}
