@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// LogLevel is the log level that can be defined for a dogu or component.
+// LogLevel is the log level that can be defined for a dogu.
 type LogLevel int
 
 const (

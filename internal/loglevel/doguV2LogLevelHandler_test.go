@@ -14,8 +14,8 @@ import (
 	_ "github.com/stretchr/testify/require"
 )
 
-func Test_DoguV2LogLevelHandler_NewComponentLogLevelHandler(t *testing.T) {
-	t.Run("should create new component log level handler", func(t *testing.T) {
+func Test_NewDoguV2LogLevelHandler(t *testing.T) {
+	t.Run("should create new handler for v2 dogus", func(t *testing.T) {
 
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
@@ -29,7 +29,7 @@ func Test_DoguV2LogLevelHandler_NewComponentLogLevelHandler(t *testing.T) {
 }
 
 func Test_DoguV2LogLevelHandler_Kind(t *testing.T) {
-	t.Run("should get component as kind", func(t *testing.T) {
+	t.Run("should get dogu as kind", func(t *testing.T) {
 
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)

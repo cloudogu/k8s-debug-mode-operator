@@ -420,10 +420,10 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 				ObservedGeneration: 0,
 				LastTransitionTime: metav1.Time{},
 				Reason:             string(k8sCRLib.DebugModeStatusSet),
-				Message:            "Debug-Mode set for all dogus and components",
+				Message:            "Debug-Mode set for all supported dogus",
 			},
 		}
-		debugModeClient.EXPECT().AddOrUpdateLogLevelsSet(ctx, crWithState2, true, "Debug-Mode set for all dogus and components", string(k8sCRLib.DebugModeStatusSet)).Return(crWithState3, nil).Once()
+		debugModeClient.EXPECT().AddOrUpdateLogLevelsSet(ctx, crWithState2, true, "Debug-Mode set for all supported dogus", string(k8sCRLib.DebugModeStatusSet)).Return(crWithState3, nil).Once()
 
 		crWithState4 := crWithState3.DeepCopy()
 		crWithState4.Status = k8sCRLib.DebugModeStatus{
@@ -782,10 +782,10 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 				ObservedGeneration: 0,
 				LastTransitionTime: metav1.Time{},
 				Reason:             string(k8sCRLib.DebugModeStatusSet),
-				Message:            "Debug-Mode set for all dogus and components",
+				Message:            "Debug-Mode set for all supported dogus",
 			},
 		}
-		debugModeClient.EXPECT().AddOrUpdateLogLevelsSet(ctx, crWithState2, true, "Debug-Mode set for all dogus and components", string(k8sCRLib.DebugModeStatusSet)).Return(crWithState3, assert.AnError).Once()
+		debugModeClient.EXPECT().AddOrUpdateLogLevelsSet(ctx, crWithState2, true, "Debug-Mode set for all supported dogus", string(k8sCRLib.DebugModeStatusSet)).Return(crWithState3, assert.AnError).Once()
 
 		crWithState1.Status = k8sCRLib.DebugModeStatus{
 			Phase: "Failed",
@@ -919,10 +919,10 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 				ObservedGeneration: 0,
 				LastTransitionTime: metav1.Time{},
 				Reason:             string(k8sCRLib.DebugModeStatusSet),
-				Message:            "Debug-Mode set for all dogus and components",
+				Message:            "Debug-Mode set for all supported dogus",
 			},
 		}
-		debugModeClient.EXPECT().AddOrUpdateLogLevelsSet(ctx, crWithState2, true, "Debug-Mode set for all dogus and components", string(k8sCRLib.DebugModeStatusSet)).Return(crWithState3, nil).Once()
+		debugModeClient.EXPECT().AddOrUpdateLogLevelsSet(ctx, crWithState2, true, "Debug-Mode set for all supported dogus", string(k8sCRLib.DebugModeStatusSet)).Return(crWithState3, nil).Once()
 
 		crWithState4 := crWithState3.DeepCopy()
 		crWithState4.Status = k8sCRLib.DebugModeStatus{
@@ -1813,10 +1813,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 				Name: "debugmode-state",
 			},
 			Data: map[string]string{
-				"dogu.doguA":           "INFO",
-				"dogu.doguB":           "WARN",
-				"component.componentA": "INFO",
-				"component.componentB": "ERROR",
+				"dogu.doguA": "INFO",
+				"dogu.doguB": "WARN",
 			},
 		}
 		configMapClient.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, nil)

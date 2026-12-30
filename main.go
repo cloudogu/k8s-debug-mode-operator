@@ -177,8 +177,7 @@ func getK8sManagerOptions() manager.Options {
 		Scheme:  scheme,
 		Metrics: server.Options{BindAddress: metricsAddr},
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
-			// Restrict namespace for components only as we want to reconcile Deployments,
-			// StatefulSets and DaemonSets across all namespaces.
+			// Only watch debug mode resources in the namespace of the operator.
 			&k8scloudogucomv1.DebugMode{}: {Namespaces: map[string]cache.Config{
 				namespace: {},
 			}},

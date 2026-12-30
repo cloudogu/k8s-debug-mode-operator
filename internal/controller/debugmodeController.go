@@ -173,7 +173,7 @@ func (r *DebugModeReconciler) activateDebugMode(ctx context.Context, cr *k8sCRLi
 
 	logger.Info(fmt.Sprintf("Done setting debug mode - reconcile at %s", cr.Spec.DeactivateTimestamp))
 
-	cr, err = r.debugModeInterface.AddOrUpdateLogLevelsSet(ctx, cr, true, "Debug-Mode set for all dogus and components", string(k8sCRLib.DebugModeStatusSet))
+	cr, err = r.debugModeInterface.AddOrUpdateLogLevelsSet(ctx, cr, true, "Debug-Mode set for all supported dogus", string(k8sCRLib.DebugModeStatusSet))
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf(conditionErrorString, k8sCRLib.DebugModeStatusSet, err)
 	}
