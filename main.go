@@ -41,10 +41,6 @@ var (
 	probeAddr   string
 )
 
-type controllerManager interface {
-	manager.Manager
-}
-
 type ecosystemClientSet struct {
 	kubernetes.Interface
 	k8scloudogucomclient.DebugModeEcosystemInterface
@@ -124,6 +120,9 @@ func configureManager(ctx context.Context, k8sManager manager.Manager) error {
 	logger.Debug(fmt.Sprintf("use namespace %s", namespace))
 
 	k8sClientSet, err := kubernetes.NewForConfig(k8sManager.GetConfig())
+	if err != nil {
+		return fmt.Errorf("ERROR: failed to create k8s client set: %w", err)
+	}
 
 	debugModeClientSet, err := createDebugModeClientSet(k8sManager)
 	if err != nil {
@@ -194,7 +193,7 @@ func getK8sManagerOptions() manager.Options {
 
 	return options
 }
-func startK8sManager(ctx context.Context, k8sManager controllerManager) error {
+func startK8sManager(ctx context.Context, k8sManager manager.Manager) error {
 	logger := log.FromContext(ctx).WithName("k8s-manager-start")
 	logger.Info("starting manager")
 	if err := k8sManager.Start(ctx); err != nil {

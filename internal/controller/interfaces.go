@@ -25,10 +25,6 @@ type doguInterface interface {
 	doguClient.DoguInterface
 }
 
-type debugModeV1Interface interface {
-	libclient.DebugModeV1Interface
-}
-
 type doguVersionRegistry interface {
 	dogu.VersionRegistry
 }

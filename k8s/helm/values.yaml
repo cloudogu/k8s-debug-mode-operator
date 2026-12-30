@@ -12,9 +12,6 @@ manager:
   env:
     logLevel: debug
     stage: production
-    helmClientTimeoutMins: "15"
-    rollbackReleaseTimeoutMins: "15"
-    healthSyncIntervalMins: "2"
   resources:
     limits:
       cpu: 500m
