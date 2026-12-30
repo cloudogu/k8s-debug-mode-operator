@@ -1,10 +1,9 @@
 package controller
 
 import (
-	"github.com/cloudogu/ces-commons-lib/dogu"
 	libclient "github.com/cloudogu/k8s-debug-mode-cr-lib/pkg/client/v1"
 	"github.com/cloudogu/k8s-debug-mode-operator/internal/loglevel"
-	doguClient "github.com/cloudogu/k8s-dogu-lib/v2/client"
+	doguClient "github.com/cloudogu/k8s-dogu-lib/v3/client/typed/api/v3beta1"
 	typev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
@@ -23,14 +22,6 @@ type debugModeInterface interface {
 
 type doguInterface interface {
 	doguClient.DoguInterface
-}
-
-type doguVersionRegistry interface {
-	dogu.VersionRegistry
-}
-
-type localDoguDescriptorRepository interface {
-	dogu.LocalDoguDescriptorRepository
 }
 
 type configurationMap interface {

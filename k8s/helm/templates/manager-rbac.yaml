@@ -1,6 +1,5 @@
-# The k8s-debug-mode-operator must be abel to install all components using Helm.
-# Since those components contain all kinds of resources
-# the k8s-debug-mode-operator needs permissions to manage all these resources.
+# The k8s-debug-mode-operator reads and patches dogus to change their log levels.
+# It needs config maps for the config of v2 dogus and to store the original log levels.
 
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -32,6 +31,7 @@ rules:
       - dogus
     verbs:
       - list
+      - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

@@ -5,7 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- [#25] Support V3 dogus with their mapped values; dogus without support for it are skipped
+
 ### Changed
+- [#25] Require `k8s-dogu-operator-crd` 3.8.0 or higher
 - [#24] Update Go to 1.27.5
 - [#24] Update Go dependencies, including the k8s libraries to v0.37.4 and `controller-runtime` to v0.25.3
 - [#24] Update makefiles to 11.5.0, `ces-build-lib` to 6.3.0 and `golangci-lint` to v2.16.0
@@ -21,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#24] Report an error when creating the Kubernetes client fails instead of ignoring it
 - [#24] Apply the resource requests and limits from `values.yaml`; the deployment read them from different keys
 - [#24] Write stage, log level and image pull policy to the correct Helm values in development builds
+- [#25] A problem with a single dogu no longer blocks the debug mode for all others, and the original log levels are restored exactly as they were configured
+- [#25] A completed debug mode can be activated again by setting a new `deactivateTimestamp`, without deleting the DebugMode-CR
 
 ## [v1.1.1] - 2026-12-21
 ### Security

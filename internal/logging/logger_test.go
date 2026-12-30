@@ -24,6 +24,7 @@ func Test_Logger_Log(t *testing.T) {
 		logger := FromContext(ctx)
 
 		logger.Info("This is Info")
+		logger.Warn("This is Warn")
 		logger.Error("This is Error")
 		logger.Debug("This is Debug")
 
