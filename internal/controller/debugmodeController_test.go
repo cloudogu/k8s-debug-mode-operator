@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -2483,6 +2484,62 @@ func Test_DebugModeReconciler_V3Dogus(t *testing.T) {
 	})
 }
 
+func Test_DebugModeReconciler_Reactivation(t *testing.T) {
+	// completedCluster returns a cluster whose debug mode has been activated and has ended again.
+	completedCluster := func(t *testing.T) *debugModeCluster {
+		t.Helper()
+		cluster := &debugModeCluster{
+			cr:        debugModeEndingIn(time.Hour),
+			doguNames: []string{"cas"},
+			levels:    map[string]string{"cas": "WARN"},
+			v3:        fake.NewSimpleClientset(v3Dogu("jenkins", supportedDescriptor, map[string]string{"mainLogLevel": "info"})),
+		}
+		cluster.reconcileTwice(t)
+		cluster.cr.Spec.DeactivateTimestamp = metav1.NewTime(time.Now().Add(-time.Minute))
+		cluster.reconcileTwice(t)
+		require.Equal(t, k8sCRLib.DebugModeStatusCompleted, cluster.cr.Status.Phase)
+		require.Equal(t, map[string]string{"cas": "WARN"}, cluster.levels)
+		require.Nil(t, cluster.state)
+		return cluster
+	}
+
+	t.Run("activates a completed debug mode again with a new timestamp", func(t *testing.T) {
+		cluster := completedCluster(t)
+		// the log levels were changed after the first run, so its values must not be restored
+		cluster.levels["cas"] = "ERROR"
+		cluster.v3 = fake.NewSimpleClientset(v3Dogu("jenkins", supportedDescriptor, map[string]string{"mainLogLevel": "warn"}))
+
+		cluster.cr.Spec.DeactivateTimestamp = metav1.NewTime(time.Now().Add(time.Hour))
+		cluster.reconcileTwice(t)
+
+		assert.Equal(t, k8sCRLib.DebugModeStatusWaitForRollback, cluster.cr.Status.Phase)
+		assert.Equal(t, map[string]string{"cas": "DEBUG"}, cluster.levels)
+		assert.Equal(t, map[string]map[string]string{"jenkins": {"mainLogLevel": "debug"}}, cluster.mappedValues(t))
+		assert.Equal(t, map[string]string{"dogu.cas": "ERROR", "dogu-v3.jenkins": "warn"}, cluster.state)
+
+		cluster.cr.Spec.DeactivateTimestamp = metav1.NewTime(time.Now().Add(-time.Minute))
+		cluster.reconcileTwice(t)
+
+		assert.Equal(t, k8sCRLib.DebugModeStatusCompleted, cluster.cr.Status.Phase)
+		assert.Equal(t, map[string]string{"cas": "ERROR"}, cluster.levels)
+		assert.Equal(t, map[string]map[string]string{"jenkins": {"mainLogLevel": "warn"}}, cluster.mappedValues(t))
+		assert.Nil(t, cluster.state)
+	})
+	t.Run("ignores a completed debug mode with an expired timestamp", func(t *testing.T) {
+		cluster := completedCluster(t)
+		cluster.levels["cas"] = "ERROR"
+		before := cluster.cr.DeepCopy()
+
+		result, err := cluster.reconcile(t)
+
+		require.NoError(t, err)
+		assert.Equal(t, ctrl.Result{}, result)
+		assert.Equal(t, before, cluster.cr)
+		assert.Equal(t, map[string]string{"cas": "ERROR"}, cluster.levels)
+		assert.Nil(t, cluster.state)
+	})
+}
+
 func Test_DebugModeReconciler_ReconcileFailedCondition(t *testing.T) {
 	ctx := t.Context()
 	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "my-debug-mode"}}
@@ -2759,6 +2816,15 @@ func (c *debugModeCluster) reconcile(t *testing.T) (ctrl.Result, error) {
 	return reconciler.Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "debug-mode"}})
 }
 
+// reconcileTwice changes the log levels in the first run and completes the phase in the second one.
+func (c *debugModeCluster) reconcileTwice(t *testing.T) {
+	t.Helper()
+	for range 2 {
+		_, err := c.reconcile(t)
+		require.NoError(t, err)
+	}
+}
+
 func (c *debugModeCluster) debugModeClient(t *testing.T) *mockDebugModeInterface {
 	client := newMockDebugModeInterface(t)
 	client.EXPECT().Get(mock.Anything, "debug-mode", mock.Anything).RunAndReturn(
@@ -2782,7 +2848,14 @@ func (c *debugModeCluster) debugModeClient(t *testing.T) *mockDebugModeInterface
 	client.EXPECT().UpdateStatusFailed(mock.Anything, mock.Anything).RunAndReturn(setPhase(k8sCRLib.DebugModeStatusFailed)).Maybe()
 
 	client.EXPECT().AddOrUpdateLogLevelsSet(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(context.Context, *k8sCRLib.DebugMode, bool, string, string) (*k8sCRLib.DebugMode, error) {
+		func(_ context.Context, _ *k8sCRLib.DebugMode, set bool, msg string, reason string) (*k8sCRLib.DebugMode, error) {
+			status := metav1.ConditionFalse
+			if set {
+				status = metav1.ConditionTrue
+			}
+			meta.SetStatusCondition(&c.cr.Status.Conditions, metav1.Condition{
+				Type: k8sCRLib.ConditionLogLevelSet, Status: status, Reason: reason, Message: msg,
+			})
 			return c.cr.DeepCopy(), nil
 		}).Maybe()
 	client.EXPECT().AddOrUpdateFailed(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(

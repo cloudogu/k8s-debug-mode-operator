@@ -71,7 +71,8 @@ func (r *DebugModeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	logger.Info(fmt.Sprintf("Starting Reconcile for DebugMode: %v", cr))
 
-	if r.isCompleted(cr) {
+	// nothing left to do, unless the deactivation timestamp was moved to the future to start the debug mode again
+	if r.isCompleted(cr) && !r.isActive(cr) {
 		var updateerror error
 		_, updateerror = r.debugModeInterface.AddOrUpdateFailed(ctx, cr, false, "Debugmode completed successfully", "Failed")
 		if updateerror != nil {

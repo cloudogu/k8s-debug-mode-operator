@@ -21,6 +21,10 @@ Once the DecativationTimestamp has passed it deactivates the Debug-Mode and swit
 and keeps track that all Dogus have their previously set log levels back. 
 At the end it then moves into the 'Completed' Phase.
 
+The operator does not process a completed DebugMode-CR any further as long as its `deactivateTimestamp` is in the past.
+If the `deactivateTimestamp` is set to a time in the future, the debug mode starts again and stores the log levels that apply at that time.
+The CR does not have to be deleted for this.
+
 ### V2 and V3 dogus
 
 Where the log level is configured depends on the generation of the dogu:

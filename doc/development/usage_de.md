@@ -19,6 +19,10 @@ Danach wartet der Operator in der Phase `WaitForRollback`, bis der `Deactivation
 Sobald der `DeactivationTimestamp` überschritten wurde, deaktiviert er den Debug-Mode, wechselt in die Phase `Rollback` und verfolgt, ob alle Dogus wieder ihre zuvor gesetzten Log-Level erhalten haben.
 Am Ende wechselt er in die Phase `Completed`.
 
+Eine abgeschlossene DebugMode-CR bearbeitet der Operator nicht weiter, solange ihr `deactivateTimestamp` in der Vergangenheit liegt.
+Wird der `deactivateTimestamp` auf einen Zeitpunkt in der Zukunft gesetzt, startet der Debug-Mode erneut und speichert die dann gültigen Log-Level neu.
+Die CR muss dafür nicht gelöscht werden.
+
 ### V2- und V3-Dogus
 
 Wo das Log-Level steht, hängt von der Generation des Dogus ab:
