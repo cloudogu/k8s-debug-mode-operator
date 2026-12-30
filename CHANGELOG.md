@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#24] Report an error when creating the Kubernetes client fails instead of ignoring it
 - [#24] Apply the resource requests and limits from `values.yaml`; the deployment read them from different keys
 - [#24] Write stage, log level and image pull policy to the correct Helm values in development builds
+- [#25] A problem with a single dogu no longer blocks the debug mode for all others, and the original log levels are restored exactly as they were configured
 
 ## [v1.1.1] - 2026-12-21
 ### Security

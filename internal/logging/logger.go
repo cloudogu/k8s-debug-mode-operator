@@ -25,6 +25,10 @@ func (l Logger) Info(msg string, keysAndValues ...any) {
 	l.logger.Info(msg, keysAndValues...)
 }
 
+func (l Logger) Warn(msg string, keysAndValues ...any) {
+	l.logger.V(1).GetSink().Info(-1, msg, keysAndValues...)
+}
+
 func (l Logger) Error(msg string, keysAndValues ...any) {
 	l.logger.V(2).GetSink().Info(-2, msg, keysAndValues...)
 }

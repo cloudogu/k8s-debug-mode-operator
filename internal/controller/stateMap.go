@@ -14,23 +14,57 @@ import (
 const DEFAULT_CM_NAME = "debugmode-state"
 
 type StateMap struct {
-	debugCR            *k8sCRLib.DebugMode
 	configMapInterface configurationMap
 	logger             logging.Logger
 	configMap          *corev1.ConfigMap
 }
 
-func NewStateMap(ctx context.Context,
-	debugCR *k8sCRLib.DebugMode,
-	configMapInterface configurationMap,
-) *StateMap {
-	stateMap := &StateMap{
-		configMapInterface: configMapInterface,
-		debugCR:            debugCR,
-		logger:             logging.FromContext(ctx),
+// loadStateMap loads the stored log levels. It returns false if there are none.
+func loadStateMap(ctx context.Context, configMapInterface configurationMap) (*StateMap, bool, error) {
+	configMap, err := configMapInterface.Get(ctx, DEFAULT_CM_NAME, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, false, nil
 	}
-	stateMap.configMap = stateMap.getOrCreateConfigMap(ctx)
-	return stateMap
+	if err != nil {
+		return nil, false, fmt.Errorf("ERROR: failed to read configmap %s: %w", DEFAULT_CM_NAME, err)
+	}
+
+	return newStateMap(ctx, configMapInterface, configMap), true, nil
+}
+
+// loadOrCreateStateMap loads the stored log levels, or creates an empty state for the given CR if there are none yet.
+func loadOrCreateStateMap(ctx context.Context, cr *k8sCRLib.DebugMode, configMapInterface configurationMap) (*StateMap, error) {
+	stateMap, found, err := loadStateMap(ctx, configMapInterface)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return stateMap, nil
+	}
+
+	configMap, err := configMapInterface.Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      DEFAULT_CM_NAME,
+			Namespace: cr.Namespace,
+			Labels: map[string]string{
+				"debugmode.k8s.cloudogu.com/owner": cr.Name,
+			},
+		},
+		Data: map[string]string{},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("ERROR: failed to create configmap %s: %w", DEFAULT_CM_NAME, err)
+	}
+
+	return newStateMap(ctx, configMapInterface, configMap), nil
+}
+
+func newStateMap(ctx context.Context, configMapInterface configurationMap, configMap *corev1.ConfigMap) *StateMap {
+	return &StateMap{
+		configMapInterface: configMapInterface,
+		logger:             logging.FromContext(ctx),
+		configMap:          configMap,
+	}
 }
 
 func (s *StateMap) Destroy(ctx context.Context) (bool, error) {
@@ -52,61 +86,34 @@ func (s *StateMap) Destroy(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-func (s *StateMap) getOrCreateConfigMap(ctx context.Context) *corev1.ConfigMap {
-	cmName := DEFAULT_CM_NAME
-	cm, err := s.configMapInterface.Get(ctx, cmName, metav1.GetOptions{})
-	if err != nil {
-		if !apierrors.IsNotFound(err) {
-			// generic error - not would be ok
-			return nil
-		}
-		if s.debugCR == nil {
-			// do not create state map when CR is deleted - this should lead to an error
-			return nil
-		}
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      cmName,
-				Namespace: s.debugCR.Namespace,
-				Labels: map[string]string{
-					"debugmode.k8s.cloudogu.com/owner": s.debugCR.Name,
-				},
-			},
-			Data: map[string]string{},
-		}
-
-		if cm, err = s.configMapInterface.Create(ctx, cm, metav1.CreateOptions{}); err != nil {
-			s.logger.Error(fmt.Sprintf("ERROR: failed to create configMap: %v", err))
-			return nil
-		}
-	}
-
-	return cm
-}
-
-func (s *StateMap) getValueFromMap(key string) string {
+// getValueFromMap returns the stored value and whether there is one. A stored value can be empty.
+func (s *StateMap) getValueFromMap(key string) (string, bool) {
 	val, ok := s.configMap.Data[key]
-	if !ok {
-		return ""
-	}
-	return val
+	return val, ok
 }
 
 func (s *StateMap) updateStateMap(ctx context.Context, key string, value string) error {
 	s.logger.Debug(fmt.Sprintf("Update state map %s:%s", key, value))
-	if s.configMap.Data == nil {
+
+	// work on a copy, so that the stored values stay usable if the update fails
+	updated := s.configMap.DeepCopy()
+	if updated.Data == nil {
 		s.logger.Debug("- create new configmap data")
-		s.configMap.Data = map[string]string{}
+		updated.Data = map[string]string{}
 	}
 
-	s.configMap.Data[key] = value
+	updated.Data[key] = value
 
 	s.logger.Debug("- start update")
-	newMap, err := s.configMapInterface.Update(ctx, s.configMap, metav1.UpdateOptions{})
+
+	newMap, err := s.configMapInterface.Update(ctx, updated, metav1.UpdateOptions{})
 	if err != nil {
 		s.logger.Error(fmt.Sprintf("Failed to Update configMap: %v", err))
+		return err
 	}
+
 	s.logger.Debug(fmt.Sprintf("- updated map %s:%s to %v", key, value, newMap))
 	s.configMap = newMap
-	return err
+
+	return nil
 }

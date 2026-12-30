@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -70,10 +71,6 @@ func (r *DebugModeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	logger.Info(fmt.Sprintf("Starting Reconcile for DebugMode: %v", cr))
 
-	stateMap := NewStateMap(ctx, cr, r.configMapInterface)
-
-	var result ctrl.Result
-
 	if r.isCompleted(cr) {
 		var updateerror error
 		_, updateerror = r.debugModeInterface.AddOrUpdateFailed(ctx, cr, false, "Debugmode completed successfully", "Failed")
@@ -83,12 +80,7 @@ func (r *DebugModeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 
-	if r.isActive(cr) {
-		result, err = r.activateDebugMode(ctx, cr, stateMap)
-	} else {
-		result, err = r.deactivateDebugMode(ctx, cr, stateMap)
-	}
-
+	result, err := r.applyDebugMode(ctx, cr)
 	if err != nil {
 		logger.Error(fmt.Sprintf("Reconciling failed: %v", err))
 		if cr != nil {
@@ -114,6 +106,38 @@ func (r *DebugModeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	return result, nil
+}
+
+func (r *DebugModeReconciler) applyDebugMode(ctx context.Context, cr *k8sCRLib.DebugMode) (ctrl.Result, error) {
+	if cr == nil {
+		return r.resetAfterDeletion(ctx)
+	}
+
+	stateMap, err := loadOrCreateStateMap(ctx, cr, r.configMapInterface)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if r.isActive(cr) {
+		return r.activateDebugMode(ctx, cr, stateMap)
+	}
+
+	return r.deactivateDebugMode(ctx, cr, stateMap)
+}
+
+// resetAfterDeletion resets the dogus if the CR was deleted while the debug mode was still running.
+func (r *DebugModeReconciler) resetAfterDeletion(ctx context.Context) (ctrl.Result, error) {
+	stateMap, found, err := loadStateMap(ctx, r.configMapInterface)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if !found {
+		logging.FromContext(ctx).Info("CR deleted and no stored log levels found - nothing to reset")
+		return ctrl.Result{}, nil
+	}
+
+	return r.deactivateDebugMode(ctx, nil, stateMap)
 }
 
 func (r *DebugModeReconciler) activateDebugMode(ctx context.Context, cr *k8sCRLib.DebugMode, stateMap *StateMap) (ctrl.Result, error) {
@@ -169,30 +193,35 @@ func (r *DebugModeReconciler) activateDebugModeForElement(ctx context.Context, h
 		return false, fmt.Errorf("ERROR: Failed to get LogLevel for %s %s: %w", handler.Kind(), name, e)
 	}
 
-	current := stateMap.getValueFromMap(key)
+	originalLevel, stored := stateMap.getValueFromMap(key)
 
-	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%s - cr-state: %s", handler.Kind(), name, logLevel, current))
+	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%q - cr-state: %q", handler.Kind(), name, logLevel, originalLevel))
 
 	// this is the first time this dogu is checked -> store current level in configMap
-	if current == "" {
-		logger.Info(fmt.Sprintf("Update state map for %s '%s': %s", handler.Kind(), name, logLevel))
-		e = stateMap.updateStateMap(ctx, key, logLevel.String())
+	if !stored {
+		logger.Info(fmt.Sprintf("Update state map for %s '%s': %q", handler.Kind(), name, logLevel))
+		e = stateMap.updateStateMap(ctx, key, logLevel)
 		if e != nil {
-			return false, fmt.Errorf("ERROR: failed to update configmap for %s with level: %s :%w", key, logLevel.String(), e)
+			return false, fmt.Errorf("ERROR: failed to update configmap for %s with level: %q :%w", key, logLevel, e)
 		}
 	}
 
-	// current log level does not match target level
-	if !strings.EqualFold(logLevel.String(), targetLogLevel.String()) {
-		logger.Info(fmt.Sprintf("Change loglevel for '%s': from %s to %s", name, logLevel, targetLogLevel.String()))
-		e = handler.SetLogLevel(ctx, element, targetLogLevel)
-		if e != nil {
-			return false, fmt.Errorf("ERROR: failed to set log level %s for %s: %s :%w", targetLogLevel.String(), handler.Kind(), name, e)
-		}
+	return changeLogLevel(ctx, handler, name, element, logLevel, targetLogLevel.String(), logger)
+}
 
-		return true, nil
+// changeLogLevel sets the wanted log level if it differs from the current one, and returns whether it was changed.
+func changeLogLevel(ctx context.Context, handler loglevel.LogLevelHandler, name string, element any, currentLevel string, wantedLevel string, logger logging.Logger) (bool, error) {
+	if strings.EqualFold(currentLevel, wantedLevel) {
+		return false, nil
 	}
-	return false, nil
+
+	logger.Info(fmt.Sprintf("Change loglevel for '%s': from %q to %q", name, currentLevel, wantedLevel))
+	err := handler.SetLogLevel(ctx, element, wantedLevel)
+	if err != nil {
+		return false, fmt.Errorf("ERROR: failed to set log level %q for %s: %s :%w", wantedLevel, handler.Kind(), name, err)
+	}
+
+	return true, nil
 }
 
 func (r *DebugModeReconciler) deactivateDebugMode(ctx context.Context, cr *k8sCRLib.DebugMode, stateMap *StateMap) (ctrl.Result, error) {
@@ -257,35 +286,26 @@ func (r *DebugModeReconciler) deactivateDebugMode(ctx context.Context, cr *k8sCR
 
 func (r *DebugModeReconciler) deactivateDebugModeForElement(ctx context.Context, handler loglevel.LogLevelHandler, name string, element any, stateMap *StateMap, logger logging.Logger) (bool, error) {
 	key := fmt.Sprintf("%s.%s", handler.Kind(), name)
+	originalLevel, stored := stateMap.getValueFromMap(key)
+	if !stored {
+		logger.Warn(fmt.Sprintf("Skip resetting log level for %s '%s': no stored log level", handler.Kind(), name))
+		return false, nil
+	}
+
+	// older versions stored UNKNOWN if they could not determine the original level -> fall back to the default of the dogu
+	if originalLevel == loglevel.LevelUnknown.String() {
+		logger.Warn(fmt.Sprintf("Original log level for %s '%s' is unknown - reset to default", handler.Kind(), name))
+		originalLevel = ""
+	}
+
 	logLevel, e := handler.GetLogLevel(ctx, element)
 	if e != nil {
 		return false, fmt.Errorf("ERROR: Failed to get LogLevel for %s %s: %w", handler.Kind(), name, e)
 	}
 
-	current := stateMap.getValueFromMap(key)
+	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%q - cr-state: %q", handler.Kind(), name, logLevel, originalLevel))
 
-	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%s - cr-state: %s", handler.Kind(), name, logLevel, current))
-
-	if current == "" {
-		return false, fmt.Errorf("ERROR: no stored fallback loglevel for %s", name)
-	}
-
-	storedLevel, err := loglevel.CreateLogLevelFromString(current)
-	if err != nil {
-		return false, fmt.Errorf("ERROR: invalid stored log level %s", storedLevel)
-	}
-
-	// current log level does not match stored level
-	if !strings.EqualFold(logLevel.String(), storedLevel.String()) {
-		logger.Info(fmt.Sprintf("Change loglevel for '%s': from %s to %s", name, logLevel, storedLevel))
-		e = handler.SetLogLevel(ctx, element, storedLevel)
-		if e != nil {
-			return false, fmt.Errorf("ERROR: failed to set log level %s for %s: %s :%w", storedLevel.String(), handler.Kind(), name, e)
-		}
-
-		return true, nil
-	}
-	return false, nil
+	return changeLogLevel(ctx, handler, name, element, logLevel, originalLevel, logger)
 }
 
 func (r *DebugModeReconciler) isActive(debugCR *k8sCRLib.DebugMode) bool {
@@ -330,22 +350,25 @@ func (r *DebugModeReconciler) iterateDogusForDebugMode(ctx context.Context, acti
 	if err != nil {
 		return false, fmt.Errorf("ERROR: Failed to list dogus: %w", err)
 	}
-	if doguList != nil && len(doguList.Items) > 0 {
-		doguChange := false
-		for _, dogu := range doguList.Items {
-			if activate {
-				doguChange, err = r.activateDebugModeForElement(ctx, r.doguLogLevelHandler, dogu.Name, dogu, stateMap, targetLogLevel, logger)
-			} else {
-				doguChange, err = r.deactivateDebugModeForElement(ctx, r.doguLogLevelHandler, dogu.Name, dogu, stateMap, logger)
-			}
-			change = change || doguChange
-			if err != nil {
-				return false, err
-			}
+	if doguList == nil {
+		return false, nil
+	}
+
+	var errs []error
+	for _, dogu := range doguList.Items {
+		var doguChange bool
+		if activate {
+			doguChange, err = r.activateDebugModeForElement(ctx, r.doguLogLevelHandler, dogu.Name, dogu, stateMap, targetLogLevel, logger)
+		} else {
+			doguChange, err = r.deactivateDebugModeForElement(ctx, r.doguLogLevelHandler, dogu.Name, dogu, stateMap, logger)
+		}
+		change = change || doguChange
+		if err != nil {
+			errs = append(errs, err)
 		}
 	}
 
-	return change, nil
+	return change, errors.Join(errs...)
 }
 
 // SetupWithManager sets up the controller with the Manager.

@@ -6,13 +6,14 @@ import (
 
 	k8sCRLib "github.com/cloudogu/k8s-debug-mode-cr-lib/api/v1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-func Test_StateMap_New(t *testing.T) {
+func Test_loadOrCreateStateMap(t *testing.T) {
 	ctx := t.Context()
 	t.Run("success with exists", func(t *testing.T) {
 		//given
@@ -22,11 +23,11 @@ func Test_StateMap_New(t *testing.T) {
 		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, nil)
 
 		//when
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
 
 		//then
-		assert.NotEmpty(t, stateMap)
-		assert.NotNil(t, stateMap.configMap)
+		assert.NoError(t, err)
+		assert.Same(t, cm, stateMap.configMap)
 	})
 	t.Run("success without exists", func(t *testing.T) {
 		//given
@@ -37,8 +38,8 @@ func Test_StateMap_New(t *testing.T) {
 		}
 		cm := &corev1.ConfigMap{}
 		configMapInterface := newMockConfigurationMap(t)
-		err := errors.NewNotFound(schema.GroupResource{}, "CM")
-		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, err)
+		notFoundErr := errors.NewNotFound(schema.GroupResource{}, "CM")
+		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, notFoundErr)
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "debugmode-state",
@@ -52,11 +53,11 @@ func Test_StateMap_New(t *testing.T) {
 		configMapInterface.EXPECT().Create(ctx, cm, metav1.CreateOptions{}).Return(cm, nil)
 
 		//when
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
 
 		//then
-		assert.NotEmpty(t, stateMap)
-		assert.NotNil(t, stateMap.configMap)
+		assert.NoError(t, err)
+		assert.Same(t, cm, stateMap.configMap)
 	})
 	t.Run("error without exists", func(t *testing.T) {
 		//given
@@ -67,15 +68,14 @@ func Test_StateMap_New(t *testing.T) {
 		}
 		cm := &corev1.ConfigMap{}
 		configMapInterface := newMockConfigurationMap(t)
-		err := assert.AnError
-		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, err)
+		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, assert.AnError)
 
 		//when
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
 
 		//then
-		assert.NotEmpty(t, stateMap)
-		assert.Nil(t, stateMap.configMap)
+		assert.ErrorIs(t, err, assert.AnError)
+		assert.Nil(t, stateMap)
 	})
 	t.Run("error creating new configmap", func(t *testing.T) {
 		//given
@@ -86,8 +86,8 @@ func Test_StateMap_New(t *testing.T) {
 		}
 		cm := &corev1.ConfigMap{}
 		configMapInterface := newMockConfigurationMap(t)
-		err := errors.NewNotFound(schema.GroupResource{}, "CM")
-		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, err)
+		notFoundErr := errors.NewNotFound(schema.GroupResource{}, "CM")
+		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, notFoundErr)
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "debugmode-state",
@@ -101,25 +101,30 @@ func Test_StateMap_New(t *testing.T) {
 		configMapInterface.EXPECT().Create(ctx, cm, metav1.CreateOptions{}).Return(cm, assert.AnError)
 
 		//when
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
 
 		//then
-		assert.NotEmpty(t, stateMap)
-		assert.Nil(t, stateMap.configMap)
+		assert.ErrorIs(t, err, assert.AnError)
+		assert.Nil(t, stateMap)
 	})
-	t.Run("error creating new configmap without cr", func(t *testing.T) {
+}
+
+func Test_loadStateMap(t *testing.T) {
+	ctx := t.Context()
+	t.Run("reports a missing configmap without creating it", func(t *testing.T) {
 		//given
 		cm := &corev1.ConfigMap{}
 		configMapInterface := newMockConfigurationMap(t)
-		err := errors.NewNotFound(schema.GroupResource{}, "CM")
-		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, err)
+		notFoundErr := errors.NewNotFound(schema.GroupResource{}, "CM")
+		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, notFoundErr)
 
 		//when
-		stateMap := NewStateMap(ctx, nil, configMapInterface)
+		stateMap, found, err := loadStateMap(ctx, configMapInterface)
 
 		//then
-		assert.NotEmpty(t, stateMap)
-		assert.Nil(t, stateMap.configMap)
+		assert.NoError(t, err)
+		assert.False(t, found)
+		assert.Nil(t, stateMap)
 	})
 }
 
@@ -206,13 +211,15 @@ func Test_StateMap_compareWithStateMap(t *testing.T) {
 		}
 		configMapInterface := newMockConfigurationMap(t)
 		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, nil)
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
+		assert.NoError(t, err)
 
 		//when
-		current := stateMap.getValueFromMap("dogu.keyNotFound")
-		assert.Equal(t, "", current)
+		_, found := stateMap.getValueFromMap("dogu.keyNotFound")
+		assert.False(t, found)
 
-		current = stateMap.getValueFromMap("dogu.keyInfo")
+		current, found := stateMap.getValueFromMap("dogu.keyInfo")
+		assert.True(t, found)
 		assert.Equal(t, "info", current)
 	})
 }
@@ -229,15 +236,16 @@ func Test_StateMap_updateStateMap(t *testing.T) {
 		}
 		configMapInterface := newMockConfigurationMap(t)
 		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, nil)
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
+		assert.NoError(t, err)
 
-		configMapInterface.EXPECT().Update(ctx, stateMap.configMap, metav1.UpdateOptions{}).RunAndReturn(
+		configMapInterface.EXPECT().Update(ctx, mock.Anything, metav1.UpdateOptions{}).RunAndReturn(
 			func(ctx context.Context, configMap *corev1.ConfigMap, options metav1.UpdateOptions) (*corev1.ConfigMap, error) {
 				return configMap, nil
 			})
 
 		// when
-		err := stateMap.updateStateMap(ctx, "dogu.key1", "warn")
+		err = stateMap.updateStateMap(ctx, "dogu.key1", "warn")
 
 		// then
 		assert.NoError(t, err)
@@ -249,15 +257,16 @@ func Test_StateMap_updateStateMap(t *testing.T) {
 		cm := &corev1.ConfigMap{}
 		configMapInterface := newMockConfigurationMap(t)
 		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, nil)
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
+		assert.NoError(t, err)
 
-		configMapInterface.EXPECT().Update(ctx, stateMap.configMap, metav1.UpdateOptions{}).RunAndReturn(
+		configMapInterface.EXPECT().Update(ctx, mock.Anything, metav1.UpdateOptions{}).RunAndReturn(
 			func(ctx context.Context, configMap *corev1.ConfigMap, options metav1.UpdateOptions) (*corev1.ConfigMap, error) {
 				return configMap, nil
 			})
 
 		// when
-		err := stateMap.updateStateMap(ctx, "dogu.key1", "warn")
+		err = stateMap.updateStateMap(ctx, "dogu.key1", "warn")
 
 		// then
 		assert.NoError(t, err)
@@ -269,17 +278,20 @@ func Test_StateMap_updateStateMap(t *testing.T) {
 		cm := &corev1.ConfigMap{}
 		configMapInterface := newMockConfigurationMap(t)
 		configMapInterface.EXPECT().Get(ctx, "debugmode-state", metav1.GetOptions{}).Return(cm, nil)
-		stateMap := NewStateMap(ctx, cr, configMapInterface)
+		stateMap, err := loadOrCreateStateMap(ctx, cr, configMapInterface)
+		assert.NoError(t, err)
 
-		configMapInterface.EXPECT().Update(ctx, stateMap.configMap, metav1.UpdateOptions{}).RunAndReturn(
+		configMapInterface.EXPECT().Update(ctx, mock.Anything, metav1.UpdateOptions{}).RunAndReturn(
 			func(ctx context.Context, configMap *corev1.ConfigMap, options metav1.UpdateOptions) (*corev1.ConfigMap, error) {
 				return nil, assert.AnError
 			})
 
 		// when
-		err := stateMap.updateStateMap(ctx, "dogu.key1", "warn")
+		err = stateMap.updateStateMap(ctx, "dogu.key1", "warn")
 
 		// then
-		assert.Error(t, err)
+		assert.ErrorIs(t, err, assert.AnError)
+		_, found := stateMap.getValueFromMap("dogu.key1")
+		assert.False(t, found)
 	})
 }

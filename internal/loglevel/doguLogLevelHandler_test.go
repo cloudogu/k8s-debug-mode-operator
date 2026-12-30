@@ -1,15 +1,16 @@
 package loglevel
 
 import (
+	"context"
 	"testing"
 
-	"github.com/cloudogu/cesapp-lib/core"
 	"github.com/cloudogu/k8s-registry-lib/config"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	dogulib "github.com/cloudogu/ces-commons-lib/dogu"
 	v2 "github.com/cloudogu/k8s-dogu-lib/v2/api/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	_ "github.com/stretchr/testify/require"
 )
 
@@ -18,10 +19,9 @@ func Test_DoguLogLevelHandler_NewComponentLogLevelHandler(t *testing.T) {
 
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
 
 		// then
 		assert.NotEmpty(t, dllh)
@@ -33,10 +33,9 @@ func Test_DoguLogLevelHandler_Kind(t *testing.T) {
 
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
 
 		// then
 		assert.NotEmpty(t, dllh)
@@ -49,7 +48,6 @@ func Test_DoguLogLevelHandler_GetLogLevel(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
@@ -65,18 +63,17 @@ func Test_DoguLogLevelHandler_GetLogLevel(t *testing.T) {
 		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
 
 		level, err := dllh.GetLogLevel(ctx, dogu)
 
 		// then
 		assert.NoError(t, err)
-		assert.Equal(t, LevelWarn, level)
+		assert.Equal(t, "warn", level)
 	})
 	t.Run("error getting loglevel key from config", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
@@ -90,55 +87,17 @@ func Test_DoguLogLevelHandler_GetLogLevel(t *testing.T) {
 
 		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, assert.AnError)
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
 
 		level, err := dllh.GetLogLevel(ctx, dogu)
 
 		// then
-		assert.Error(t, err)
-		assert.Equal(t, LevelUnknown, level)
+		assert.ErrorIs(t, err, assert.AnError)
+		assert.Empty(t, level)
 	})
-	t.Run("success with default loglevel", func(t *testing.T) {
+	t.Run("not set in config", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
-		dogu := v2.Dogu{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: "mydogu",
-			},
-		}
-		entries := config.Entries{}
-		entries[loggingKey] = ""
-		dogucConfig := config.DoguConfig{
-			DoguName: dogulib.SimpleName(dogu.Name),
-			Config:   config.CreateConfig(entries),
-		}
-
-		coreDogu := core.Dogu{
-			Configuration: []core.ConfigurationField{
-				{
-					Name:    loggingKey,
-					Default: "info",
-				},
-			},
-		}
-
-		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
-		doguDescriptorGetter.EXPECT().GetCurrent(ctx, dogu.Name).Return(&coreDogu, nil)
-
-		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-
-		level, err := dllh.GetLogLevel(ctx, dogu)
-
-		// then
-		assert.NoError(t, err)
-		assert.Equal(t, LevelInfo, level)
-	})
-	t.Run("error with default loglevel", func(t *testing.T) {
-		// given
-		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
@@ -152,65 +111,26 @@ func Test_DoguLogLevelHandler_GetLogLevel(t *testing.T) {
 		}
 
 		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
-		doguDescriptorGetter.EXPECT().GetCurrent(ctx, dogu.Name).Return(nil, assert.AnError)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-
-		level, err := dllh.GetLogLevel(ctx, dogu)
-
-		// then
-		assert.Error(t, err)
-		assert.Equal(t, LevelUnknown, level)
-	})
-	t.Run("success without default loglevel", func(t *testing.T) {
-		// given
-		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
-		dogu := v2.Dogu{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: "mydogu",
-			},
-		}
-		entries := config.Entries{}
-		entries[loggingKey] = ""
-		dogucConfig := config.DoguConfig{
-			DoguName: dogulib.SimpleName(dogu.Name),
-			Config:   config.CreateConfig(entries),
-		}
-
-		coreDogu := core.Dogu{
-			Configuration: []core.ConfigurationField{
-				{
-					Name:    loggingKey,
-					Default: "",
-				},
-			},
-		}
-
-		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
-		doguDescriptorGetter.EXPECT().GetCurrent(ctx, dogu.Name).Return(&coreDogu, nil)
-
-		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
 
 		level, err := dllh.GetLogLevel(ctx, dogu)
 
 		// then
 		assert.NoError(t, err)
-		assert.Equal(t, LevelUnknown, level)
+		assert.Empty(t, level)
 	})
-	t.Run("success with unknown loglevel", func(t *testing.T) {
+	t.Run("returns a value the operator does not know unchanged", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
 			},
 		}
 		entries := config.Entries{}
-		entries[loggingKey] = "invalid"
+		entries[loggingKey] = "Trace"
 		dogucConfig := config.DoguConfig{
 			DoguName: dogulib.SimpleName(dogu.Name),
 			Config:   config.CreateConfig(entries),
@@ -219,13 +139,13 @@ func Test_DoguLogLevelHandler_GetLogLevel(t *testing.T) {
 		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
 
 		level, err := dllh.GetLogLevel(ctx, dogu)
 
 		// then
 		assert.NoError(t, err)
-		assert.Equal(t, LevelUnknown, level)
+		assert.Equal(t, "Trace", level)
 	})
 }
 
@@ -234,7 +154,6 @@ func Test_DoguLogLevelHandler_SetLogLevel(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
@@ -260,51 +179,15 @@ func Test_DoguLogLevelHandler_SetLogLevel(t *testing.T) {
 		doguConfigRepository.EXPECT().Update(ctx, config.DoguConfig{DoguName: dogucConfig.DoguName, Config: expectedConfig.Config}).Return(dogucConfig, nil)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-		err = dllh.SetLogLevel(ctx, dogu, LevelWarn)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
+		err = dllh.SetLogLevel(ctx, dogu, "WARN")
 
 		assert.NoError(t, err)
 
 	})
-	t.Run("error getting current level", func(t *testing.T) {
-		// given
-		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
-		dogu := v2.Dogu{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: "mydogu",
-			},
-		}
-		entries := config.Entries{}
-		entries[loggingKey] = ""
-		dogucConfig := config.DoguConfig{
-			DoguName: dogulib.SimpleName(dogu.Name),
-			Config:   config.CreateConfig(entries),
-		}
-
-		warnentries := config.Entries{}
-		warnentries[loggingKey] = "warn"
-		expectedConfig := config.DoguConfig{
-			DoguName: dogulib.SimpleName(dogu.Name),
-			Config:   config.CreateConfig(warnentries),
-		}
-		var err error
-		expectedConfig.Config, err = expectedConfig.Config.Set(loggingKey, "WARN")
-
-		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
-		doguDescriptorGetter.EXPECT().GetCurrent(ctx, dogu.Name).Return(nil, assert.AnError)
-
-		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-		err = dllh.SetLogLevel(ctx, dogu, LevelWarn)
-
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "error getting current log level")
-	})
 	t.Run("error getting config", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
@@ -320,41 +203,15 @@ func Test_DoguLogLevelHandler_SetLogLevel(t *testing.T) {
 		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, assert.AnError)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-		err := dllh.SetLogLevel(ctx, dogu, LevelWarn)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
+		err := dllh.SetLogLevel(ctx, dogu, "WARN")
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "ERROR: Failed to get LogLevel")
-	})
-	t.Run("success no change", func(t *testing.T) {
-		// given
-		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
-		dogu := v2.Dogu{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: "mydogu",
-			},
-		}
-		entries := config.Entries{}
-		entries[loggingKey] = "info"
-		dogucConfig := config.DoguConfig{
-			DoguName: dogulib.SimpleName(dogu.Name),
-			Config:   config.CreateConfig(entries),
-		}
-
-		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
-
-		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-		err := dllh.SetLogLevel(ctx, dogu, LevelInfo)
-
-		assert.NoError(t, err)
-
+		assert.Contains(t, err.Error(), "could not get dogu config")
 	})
 	t.Run("error setting config key", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
@@ -371,16 +228,15 @@ func Test_DoguLogLevelHandler_SetLogLevel(t *testing.T) {
 		doguConfigRepository.EXPECT().Get(ctx, dogucConfig.DoguName).Return(dogucConfig, nil)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-		err := dllh.SetLogLevel(ctx, dogu, LevelWarn)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
+		err := dllh.SetLogLevel(ctx, dogu, "WARN")
 
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "could not change log level from")
+		assert.Contains(t, err.Error(), "could not write to dogu config")
 	})
 	t.Run("error on update", func(t *testing.T) {
 		// given
 		doguConfigRepository := NewMockDoguConfigRepository(t)
-		doguDescriptorGetter := NewMockDoguDescriptorGetter(t)
 		dogu := v2.Dogu{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "mydogu",
@@ -406,10 +262,31 @@ func Test_DoguLogLevelHandler_SetLogLevel(t *testing.T) {
 		doguConfigRepository.EXPECT().Update(ctx, config.DoguConfig{DoguName: dogucConfig.DoguName, Config: expectedConfig.Config}).Return(dogucConfig, assert.AnError)
 
 		// when
-		dllh := NewDoguLogLevelHandler(doguConfigRepository, doguDescriptorGetter)
-		err = dllh.SetLogLevel(ctx, dogu, LevelWarn)
+		dllh := NewDoguLogLevelHandler(doguConfigRepository)
+		err = dllh.SetLogLevel(ctx, dogu, "WARN")
 
-		assert.Error(t, err)
+		assert.ErrorIs(t, err, assert.AnError)
 
 	})
+}
+
+func Test_DoguLogLevelHandler_SetLogLevel_notSet(t *testing.T) {
+	ctx := t.Context()
+	dogu := v2.Dogu{ObjectMeta: metav1.ObjectMeta{Name: "mydogu"}}
+	doguConfigRepository := NewMockDoguConfigRepository(t)
+	doguConfigRepository.EXPECT().Get(ctx, dogulib.SimpleName("mydogu")).Return(config.DoguConfig{
+		DoguName: "mydogu",
+		Config:   config.CreateConfig(config.Entries{loggingKey: "DEBUG", "other": "value"}),
+	}, nil)
+	var updated config.Entries
+	doguConfigRepository.EXPECT().Update(ctx, mock.Anything).RunAndReturn(
+		func(_ context.Context, doguConfig config.DoguConfig) (config.DoguConfig, error) {
+			updated = doguConfig.GetAll()
+			return doguConfig, nil
+		})
+
+	err := NewDoguLogLevelHandler(doguConfigRepository).SetLogLevel(ctx, dogu, "")
+
+	assert.NoError(t, err)
+	assert.Equal(t, config.Entries{"other": "value"}, updated)
 }

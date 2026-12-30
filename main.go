@@ -9,7 +9,6 @@ import (
 	"github.com/cloudogu/k8s-debug-mode-operator/internal/controller"
 	"github.com/cloudogu/k8s-debug-mode-operator/internal/logging"
 	"github.com/cloudogu/k8s-debug-mode-operator/internal/loglevel"
-	"github.com/cloudogu/k8s-registry-lib/dogu"
 	"github.com/cloudogu/k8s-registry-lib/repository"
 	"k8s.io/client-go/kubernetes"
 	corev1 "k8s.io/client-go/kubernetes/typed/core/v1"
@@ -145,12 +144,7 @@ func configureManager(ctx context.Context, k8sManager manager.Manager) error {
 
 	v1DebugMode := ecoClientSet.DebugModeV1()
 	doguConfig := repository.NewDoguConfigRepository(configMapClient)
-	doguDescriptorGetter := controller.NewDoguGetter(
-		dogu.NewDoguVersionRegistry(configMapClient),
-		dogu.NewLocalDoguDescriptorRepository(configMapClient),
-	)
-
-	doguLogLevelGetter := loglevel.NewDoguLogLevelHandler(doguConfig, doguDescriptorGetter)
+	doguLogLevelGetter := loglevel.NewDoguLogLevelHandler(doguConfig)
 
 	debugModeReconciler := controller.NewDebugModeReconciler(
 		v1DebugMode.DebugMode(namespace),
