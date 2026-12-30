@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - [#24] Report an error when creating the Kubernetes client fails instead of ignoring it
+- [#24] Apply the resource requests and limits from `values.yaml`; the deployment read them from different keys
+- [#24] Write stage, log level and image pull policy to the correct Helm values in development builds
 
 ## [v1.1.1] - 2026-12-21
 ### Security
