@@ -2,84 +2,44 @@ package loglevel
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/cloudogu/ces-commons-lib/dogu"
-	v2 "github.com/cloudogu/k8s-dogu-lib/v2/api/v2"
-	"github.com/cloudogu/k8s-registry-lib/config"
-	"github.com/sirupsen/logrus"
+	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 )
 
-const (
-	loggingKey              = "logging/root"
-	doguLogLevelHandlerType = "dogu"
-)
-
+// DoguLogLevelHandler delegates to the handler for the generation of the dogu.
 type DoguLogLevelHandler struct {
-	doguConfigRepository DoguConfigRepository
+	v2Handler LogLevelHandler
+	v3Handler LogLevelHandler
 }
 
-func NewDoguLogLevelHandler(doguConfigRepository DoguConfigRepository) *DoguLogLevelHandler {
-	return &DoguLogLevelHandler{
-		doguConfigRepository: doguConfigRepository,
-	}
+func NewDoguLogLevelHandler(v2Handler LogLevelHandler, v3Handler LogLevelHandler) *DoguLogLevelHandler {
+	return &DoguLogLevelHandler{v2Handler: v2Handler, v3Handler: v3Handler}
 }
 
-func (r *DoguLogLevelHandler) Kind() string {
-	return doguLogLevelHandlerType
+func (r *DoguLogLevelHandler) Kind(dogu *v3beta1.Dogu) string {
+	return r.handlerFor(dogu).Kind(dogu)
 }
 
-// GetLogLevel returns the configured log level, or an empty string if none is configured.
-// The default from the dogu descriptor is deliberately ignored: if it were restored, it would be written
-// to the config, and later changes of the default would have no effect.
-func (r *DoguLogLevelHandler) GetLogLevel(ctx context.Context, element any) (string, error) {
-	doguConfig, err := r.getDoguConfig(ctx, element)
-	if err != nil {
-		return "", err
-	}
-
-	logLevel, _ := doguConfig.Get(loggingKey)
-
-	return logLevel.String(), nil
+func (r *DoguLogLevelHandler) CheckSupport(dogu *v3beta1.Dogu) error {
+	return r.handlerFor(dogu).CheckSupport(dogu)
 }
 
-// SetLogLevel writes the log level to the config. An empty log level removes it, so that the default applies.
-func (r *DoguLogLevelHandler) SetLogLevel(ctx context.Context, element any, logLevel string) error {
-	doguConfig, err := r.getDoguConfig(ctx, element)
-	if err != nil {
-		return err
-	}
-
-	var updated config.Config
-	if logLevel == "" {
-		updated = doguConfig.Delete(loggingKey)
-	} else {
-		updated, err = doguConfig.Set(loggingKey, config.Value(logLevel))
-		if err != nil {
-			return fmt.Errorf("could not write to dogu config: %w", err)
-		}
-	}
-
-	_, err = r.doguConfigRepository.Update(ctx, config.DoguConfig{DoguName: doguConfig.DoguName, Config: updated})
-	if err != nil {
-		return fmt.Errorf("could not update dogu config for dogu %q: %w", doguConfig.DoguName, err)
-	}
-
-	logrus.Debugf("written new log level %q for dogu %s", logLevel, doguConfig.DoguName)
-
-	return nil
+func (r *DoguLogLevelHandler) RaisedLogLevel(dogu *v3beta1.Dogu, currentLevel string, targetLevel LogLevel) string {
+	return r.handlerFor(dogu).RaisedLogLevel(dogu, currentLevel, targetLevel)
 }
 
-func (r *DoguLogLevelHandler) getDoguConfig(ctx context.Context, element any) (config.DoguConfig, error) {
-	d, ok := element.(v2.Dogu)
-	if !ok {
-		return config.DoguConfig{}, fmt.Errorf("unexpected type of element: %v", element)
+func (r *DoguLogLevelHandler) GetLogLevel(ctx context.Context, dogu *v3beta1.Dogu) (string, error) {
+	return r.handlerFor(dogu).GetLogLevel(ctx, dogu)
+}
+
+func (r *DoguLogLevelHandler) SetLogLevel(ctx context.Context, dogu *v3beta1.Dogu, logLevel string) error {
+	return r.handlerFor(dogu).SetLogLevel(ctx, dogu, logLevel)
+}
+
+func (r *DoguLogLevelHandler) handlerFor(dogu *v3beta1.Dogu) LogLevelHandler {
+	if dogu.IsV3() {
+		return r.v3Handler
 	}
 
-	doguConfig, err := r.doguConfigRepository.Get(ctx, dogu.SimpleName(d.Name))
-	if err != nil {
-		return config.DoguConfig{}, fmt.Errorf("could not get dogu config for dogu %q: %w", d.Name, err)
-	}
-
-	return doguConfig, nil
+	return r.v2Handler
 }

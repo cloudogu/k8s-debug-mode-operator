@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/cloudogu/k8s-debug-mode-operator/internal/logging"
@@ -15,6 +14,7 @@ import (
 
 	k8sCRLib "github.com/cloudogu/k8s-debug-mode-cr-lib/api/v1"
 	"github.com/cloudogu/k8s-debug-mode-operator/internal/loglevel"
+	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -186,39 +186,47 @@ func (r *DebugModeReconciler) activateDebugMode(ctx context.Context, cr *k8sCRLi
 	return ctrl.Result{RequeueAfter: time.Until(cr.Spec.DeactivateTimestamp.Time)}, nil
 }
 
-func (r *DebugModeReconciler) activateDebugModeForElement(ctx context.Context, handler loglevel.LogLevelHandler, name string, element any, stateMap *StateMap, targetLogLevel loglevel.LogLevel, logger logging.Logger) (bool, error) {
-	key := fmt.Sprintf("%s.%s", handler.Kind(), name)
-	logLevel, e := handler.GetLogLevel(ctx, element)
+func (r *DebugModeReconciler) activateDebugModeForDogu(ctx context.Context, dogu *v3beta1.Dogu, stateMap *StateMap, targetLogLevel loglevel.LogLevel, logger logging.Logger) (bool, error) {
+	kind := r.doguLogLevelHandler.Kind(dogu)
+	e := r.doguLogLevelHandler.CheckSupport(dogu)
 	if e != nil {
-		return false, fmt.Errorf("ERROR: Failed to get LogLevel for %s %s: %w", handler.Kind(), name, e)
+		logger.Warn(fmt.Sprintf("Skip raising log level for %s '%s': %v", kind, dogu.Name, e))
+		return false, nil
+	}
+
+	key := fmt.Sprintf("%s.%s", kind, dogu.Name)
+	logLevel, e := r.doguLogLevelHandler.GetLogLevel(ctx, dogu)
+	if e != nil {
+		return false, fmt.Errorf("ERROR: Failed to get LogLevel for %s %s: %w", kind, dogu.Name, e)
 	}
 
 	originalLevel, stored := stateMap.getValueFromMap(key)
 
-	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%q - cr-state: %q", handler.Kind(), name, logLevel, originalLevel))
+	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%q - cr-state: %q", kind, dogu.Name, logLevel, originalLevel))
 
 	// this is the first time this dogu is checked -> store current level in configMap
 	if !stored {
-		logger.Info(fmt.Sprintf("Update state map for %s '%s': %q", handler.Kind(), name, logLevel))
+		logger.Info(fmt.Sprintf("Update state map for %s '%s': %q", kind, dogu.Name, logLevel))
 		e = stateMap.updateStateMap(ctx, key, logLevel)
 		if e != nil {
 			return false, fmt.Errorf("ERROR: failed to update configmap for %s with level: %q :%w", key, logLevel, e)
 		}
 	}
 
-	return changeLogLevel(ctx, handler, name, element, logLevel, targetLogLevel.String(), logger)
+	return r.changeLogLevel(ctx, dogu, logLevel, r.doguLogLevelHandler.RaisedLogLevel(dogu, logLevel, targetLogLevel), logger)
 }
 
 // changeLogLevel sets the wanted log level if it differs from the current one, and returns whether it was changed.
-func changeLogLevel(ctx context.Context, handler loglevel.LogLevelHandler, name string, element any, currentLevel string, wantedLevel string, logger logging.Logger) (bool, error) {
-	if strings.EqualFold(currentLevel, wantedLevel) {
+func (r *DebugModeReconciler) changeLogLevel(ctx context.Context, dogu *v3beta1.Dogu, currentLevel string, wantedLevel string, logger logging.Logger) (bool, error) {
+	// compare exactly, so that the original value is restored even if it only differs in case
+	if currentLevel == wantedLevel {
 		return false, nil
 	}
 
-	logger.Info(fmt.Sprintf("Change loglevel for '%s': from %q to %q", name, currentLevel, wantedLevel))
-	err := handler.SetLogLevel(ctx, element, wantedLevel)
+	logger.Info(fmt.Sprintf("Change loglevel for '%s': from %q to %q", dogu.Name, currentLevel, wantedLevel))
+	err := r.doguLogLevelHandler.SetLogLevel(ctx, dogu, wantedLevel)
 	if err != nil {
-		return false, fmt.Errorf("ERROR: failed to set log level %q for %s: %s :%w", wantedLevel, handler.Kind(), name, err)
+		return false, fmt.Errorf("ERROR: failed to set log level %q for %s: %s :%w", wantedLevel, r.doguLogLevelHandler.Kind(dogu), dogu.Name, err)
 	}
 
 	return true, nil
@@ -284,28 +292,29 @@ func (r *DebugModeReconciler) deactivateDebugMode(ctx context.Context, cr *k8sCR
 	return ctrl.Result{}, nil
 }
 
-func (r *DebugModeReconciler) deactivateDebugModeForElement(ctx context.Context, handler loglevel.LogLevelHandler, name string, element any, stateMap *StateMap, logger logging.Logger) (bool, error) {
-	key := fmt.Sprintf("%s.%s", handler.Kind(), name)
+func (r *DebugModeReconciler) deactivateDebugModeForDogu(ctx context.Context, dogu *v3beta1.Dogu, stateMap *StateMap, logger logging.Logger) (bool, error) {
+	kind := r.doguLogLevelHandler.Kind(dogu)
+	key := fmt.Sprintf("%s.%s", kind, dogu.Name)
 	originalLevel, stored := stateMap.getValueFromMap(key)
 	if !stored {
-		logger.Warn(fmt.Sprintf("Skip resetting log level for %s '%s': no stored log level", handler.Kind(), name))
+		logger.Warn(fmt.Sprintf("Skip resetting log level for %s '%s': no stored log level", kind, dogu.Name))
 		return false, nil
 	}
 
 	// older versions stored UNKNOWN if they could not determine the original level -> fall back to the default of the dogu
 	if originalLevel == loglevel.LevelUnknown.String() {
-		logger.Warn(fmt.Sprintf("Original log level for %s '%s' is unknown - reset to default", handler.Kind(), name))
+		logger.Warn(fmt.Sprintf("Original log level for %s '%s' is unknown - reset to default", kind, dogu.Name))
 		originalLevel = ""
 	}
 
-	logLevel, e := handler.GetLogLevel(ctx, element)
+	logLevel, e := r.doguLogLevelHandler.GetLogLevel(ctx, dogu)
 	if e != nil {
-		return false, fmt.Errorf("ERROR: Failed to get LogLevel for %s %s: %w", handler.Kind(), name, e)
+		return false, fmt.Errorf("ERROR: Failed to get LogLevel for %s %s: %w", kind, dogu.Name, e)
 	}
 
-	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%q - cr-state: %q", handler.Kind(), name, logLevel, originalLevel))
+	logger.Info(fmt.Sprintf("Loglevel for %s '%s' - current:%q - cr-state: %q", kind, dogu.Name, logLevel, originalLevel))
 
-	return changeLogLevel(ctx, handler, name, element, logLevel, originalLevel, logger)
+	return r.changeLogLevel(ctx, dogu, logLevel, originalLevel, logger)
 }
 
 func (r *DebugModeReconciler) isActive(debugCR *k8sCRLib.DebugMode) bool {
@@ -355,12 +364,13 @@ func (r *DebugModeReconciler) iterateDogusForDebugMode(ctx context.Context, acti
 	}
 
 	var errs []error
-	for _, dogu := range doguList.Items {
+	for i := range doguList.Items {
+		dogu := &doguList.Items[i]
 		var doguChange bool
 		if activate {
-			doguChange, err = r.activateDebugModeForElement(ctx, r.doguLogLevelHandler, dogu.Name, dogu, stateMap, targetLogLevel, logger)
+			doguChange, err = r.activateDebugModeForDogu(ctx, dogu, stateMap, targetLogLevel, logger)
 		} else {
-			doguChange, err = r.deactivateDebugModeForElement(ctx, r.doguLogLevelHandler, dogu.Name, dogu, stateMap, logger)
+			doguChange, err = r.deactivateDebugModeForDogu(ctx, dogu, stateMap, logger)
 		}
 		change = change || doguChange
 		if err != nil {

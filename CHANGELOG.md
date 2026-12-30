@@ -5,7 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- [#25] Support V3 dogus with their mapped values; dogus without support for it are skipped
+
 ### Changed
+- [#25] Require `k8s-dogu-operator-crd` 3.8.0 or higher
 - [#24] Update Go to 1.27.5
 - [#24] Update Go dependencies, including the k8s libraries to v0.37.4 and `controller-runtime` to v0.25.3
 - [#24] Update makefiles to 11.5.0, `ces-build-lib` to 6.3.0 and `golangci-lint` to v2.16.0

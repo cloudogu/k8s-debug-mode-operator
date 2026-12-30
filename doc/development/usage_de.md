@@ -14,13 +14,34 @@ Es kann immer nur eine Debug-Mode-CR gleichzeitig aktiv sein. Dies wird durch di
 ### Reconciliation und Phasen
 
 Die Reconciliation-Schleife verfolgt Änderungen am Log-Level und prüft zuerst, ob der DebugMode aktiv ist, indem sie sicherstellt, dass der `DeactivationTimeStamp` noch nicht überschritten wurde.
-Anschließend prüft sie, ob alle Dogus und Komponenten das erforderliche Debug-Log-Level haben.
+Anschließend prüft sie, ob alle Dogus das erforderliche Debug-Log-Level haben.
 Danach wartet der Operator in der Phase `WaitForRollback`, bis der `DeactivationTimestamp` überschritten wurde.
-Sobald der `DeactivationTimestamp` überschritten wurde, deaktiviert er den Debug-Mode, wechselt in die Phase `Rollback` und verfolgt, ob alle Dogus und Komponenten wieder ihre zuvor gesetzten Log-Level erhalten haben.
+Sobald der `DeactivationTimestamp` überschritten wurde, deaktiviert er den Debug-Mode, wechselt in die Phase `Rollback` und verfolgt, ob alle Dogus wieder ihre zuvor gesetzten Log-Level erhalten haben.
 Am Ende wechselt er in die Phase `Completed`.
+
+### V2- und V3-Dogus
+
+Wo das Log-Level steht, hängt von der Generation des Dogus ab:
+
+| Generation | Log-Level                                       | Wert im Debug-Mode                       |
+|------------|-------------------------------------------------|------------------------------------------|
+| V2         | `logging/root` in der Dogu-Config               | `targetLogLevel`                         |
+| V3         | `spec.mappedValues.mainLogLevel` in der Dogu-CR | `targetLogLevel`, immer kleingeschrieben |
+
+Ein V3-Dogu wird nur angehoben, wenn sein Deskriptor (`status.descriptor`) `mainLogLevel` in `ConfigurableKeys` nennt.
+Andernfalls überspringt der Operator das Dogu und schreibt eine Warnung mit dem Grund ins Log.
+Das betrifft auch Dogus ohne oder mit ungültigem Deskriptor, z. B. während der Installation.
+
+Nach dem Ende des Debug-Modes gilt wieder genau der vorherige Wert.
+War kein Log-Level gesetzt, wird der Eintrag entfernt, und es gilt der Default des Dogus.
+Andere Mapped Values und `spec.values` ändert der Operator nicht.
+
+Änderungen am Log-Level während des Debug-Modes gehen beim Zurücksetzen verloren.
+Wird ein Dogu währenddessen von V2 auf V3 migriert, überträgt der Operator den gespeicherten V2-Wert nicht auf das V3-Dogu.
 
 ### Status
 
-Die vorherigen Log-Level von Dogus und Komponenten werden in einer ConfigMap gespeichert.
-Sie wird zur Wiederherstellung der Dogu- und Komponenten-Log-Level benötigt, nachdem die DebugMode-CR die Phase `Rollback` erreicht hat und sich damit im deaktivierenden Zustand befindet.
+Die vorherigen Log-Level der Dogus werden in einer ConfigMap gespeichert, für V2-Dogus unter `dogu.<name>` und für V3-Dogus unter `dogu-v3.<name>`.
+Ein leerer Wert bedeutet, dass kein Log-Level gesetzt war.
+Die ConfigMap wird zur Wiederherstellung der Log-Level benötigt, nachdem die DebugMode-CR die Phase `Rollback` erreicht hat und sich damit im deaktivierenden Zustand befindet.
 Sobald die DebugMode-CR die Phase `Completed` erreicht, wird diese ConfigMap gelöscht.

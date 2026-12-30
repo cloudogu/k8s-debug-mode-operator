@@ -25,7 +25,7 @@ import (
 
 	k8scloudogucomv1 "github.com/cloudogu/k8s-debug-mode-cr-lib/api/v1"
 	k8scloudogucomclient "github.com/cloudogu/k8s-debug-mode-cr-lib/pkg/client"
-	doguClient "github.com/cloudogu/k8s-dogu-lib/v2/client"
+	doguClient "github.com/cloudogu/k8s-dogu-lib/v3/client"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -43,7 +43,6 @@ var (
 type ecosystemClientSet struct {
 	kubernetes.Interface
 	k8scloudogucomclient.DebugModeEcosystemInterface
-	doguClient.EcoSystemV2Client
 	corev1.ConfigMapInterface
 }
 
@@ -101,10 +100,10 @@ func createDebugModeClientSet(k8sManager manager.Manager) (k8scloudogucomclient.
 	return debugModeClientSet, nil
 }
 
-func createDoguClientSet(k8sManager manager.Manager) (*doguClient.EcoSystemV2Client, error) {
+func createDoguClientSet(k8sManager manager.Manager) (*doguClient.Clientset, error) {
 	doguClientSet, err := doguClient.NewForConfig(k8sManager.GetConfig())
 	if err != nil {
-		return nil, fmt.Errorf("failed to create ecosystem client set: %w", err)
+		return nil, fmt.Errorf("failed to create dogu client set: %w", err)
 	}
 
 	return doguClientSet, nil
@@ -138,19 +137,21 @@ func configureManager(ctx context.Context, k8sManager manager.Manager) error {
 	ecoClientSet := ecosystemClientSet{
 		k8sClientSet,
 		debugModeClientSet,
-		*doguClientSet,
 		configMapClient,
 	}
 
 	v1DebugMode := ecoClientSet.DebugModeV1()
 	doguConfig := repository.NewDoguConfigRepository(configMapClient)
-	doguLogLevelGetter := loglevel.NewDoguLogLevelHandler(doguConfig)
+	doguInterface := doguClientSet.DoguV3beta1().Dogus(namespace)
 
 	debugModeReconciler := controller.NewDebugModeReconciler(
 		v1DebugMode.DebugMode(namespace),
-		ecoClientSet.Dogus(namespace),
+		doguInterface,
 		ecoClientSet.ConfigMapInterface,
-		doguLogLevelGetter,
+		loglevel.NewDoguLogLevelHandler(
+			loglevel.NewDoguV2LogLevelHandler(doguConfig),
+			loglevel.NewDoguV3LogLevelHandler(doguInterface),
+		),
 	)
 
 	err = debugModeReconciler.SetupWithManager(k8sManager)

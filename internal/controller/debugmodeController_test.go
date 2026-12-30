@@ -3,11 +3,15 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	k8sCRLib "github.com/cloudogu/k8s-debug-mode-cr-lib/api/v1"
-	v2 "github.com/cloudogu/k8s-dogu-lib/v2/api/v2"
+	"github.com/cloudogu/k8s-debug-mode-operator/internal/loglevel"
+	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
+	"github.com/cloudogu/k8s-dogu-lib/v3/client/fake"
+	"github.com/go-logr/logr/funcr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -28,7 +32,7 @@ func Test_DebugModeReconciler_New(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		// when
 		dmc := NewDebugModeReconciler(
@@ -50,7 +54,7 @@ func Test_DebugModeReconciler_isActive(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -79,7 +83,7 @@ func Test_DebugModeReconciler_isActive(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -108,7 +112,7 @@ func Test_DebugModeReconciler_isActive(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -131,7 +135,7 @@ func Test_DebugModeReconciler_isActive(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -153,7 +157,7 @@ func Test_DebugModeReconciler_isActive(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -186,8 +190,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -247,8 +251,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -267,7 +271,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("INFO", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("INFO", nil)
 
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
@@ -281,16 +285,16 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		configMapClient.EXPECT().Update(ctx, cm, metav1.UpdateOptions{}).Return(cm, nil).Once()
 
 		// - set log level
-		doguLevelHandler.EXPECT().SetLogLevel(ctx, doguList.Items[0], "DEBUG").Return(nil)
+		doguLevelHandler.EXPECT().SetLogLevel(ctx, &doguList.Items[0], "DEBUG").Return(nil)
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("WARN", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("WARN", nil)
 		cm2 := cm.DeepCopy()
 		cm2.Data["dogu.doguB"] = "WARN"
 		configMapClient.EXPECT().Update(ctx, cm2, metav1.UpdateOptions{}).Return(cm2, nil).Once()
 
 		// - set log level
-		doguLevelHandler.EXPECT().SetLogLevel(ctx, doguList.Items[1], "DEBUG").Return(nil)
+		doguLevelHandler.EXPECT().SetLogLevel(ctx, &doguList.Items[1], "DEBUG").Return(nil)
 
 		debugModeClient.EXPECT().AddOrUpdateFailed(ctx, cr, false, "Reconcilation Successfull", "Failed").Return(cr, nil).Once()
 
@@ -306,8 +310,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -367,8 +371,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -387,7 +391,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("DEBUG", nil)
 
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
@@ -401,7 +405,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		configMapClient.EXPECT().Update(ctx, cm, metav1.UpdateOptions{}).Return(cm, nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("DEBUG", nil)
 		cm2 := cm.DeepCopy()
 		cm2.Data["dogu.doguB"] = "DEBUG"
 		configMapClient.EXPECT().Update(ctx, cm2, metav1.UpdateOptions{}).Return(cm2, nil).Once()
@@ -443,7 +447,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 
 		configMapClient := newMockConfigurationMap(t)
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -509,7 +513,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -589,7 +593,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -668,8 +672,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -729,8 +733,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -749,7 +753,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("DEBUG", nil)
 
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
@@ -763,7 +767,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		configMapClient.EXPECT().Update(ctx, cm, metav1.UpdateOptions{}).Return(cm, nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("DEBUG", nil)
 		cm2 := cm.DeepCopy()
 		cm2.Data["dogu.doguB"] = "DEBUG"
 		configMapClient.EXPECT().Update(ctx, cm2, metav1.UpdateOptions{}).Return(cm2, nil).Once()
@@ -805,8 +809,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -866,8 +870,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -886,7 +890,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("DEBUG", nil)
 
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
@@ -900,7 +904,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 		configMapClient.EXPECT().Update(ctx, cm, metav1.UpdateOptions{}).Return(cm, nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("DEBUG", nil)
 		cm2 := cm.DeepCopy()
 		cm2.Data["dogu.doguB"] = "DEBUG"
 		configMapClient.EXPECT().Update(ctx, cm2, metav1.UpdateOptions{}).Return(cm2, nil).Once()
@@ -948,7 +952,7 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1008,8 +1012,8 @@ func Test_DebugModeReconciler_ActivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -1108,8 +1112,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1173,8 +1177,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -1193,16 +1197,16 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("DEBUG", nil).Once()
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("DEBUG", nil).Once()
 
 		// - set log level
-		doguLevelHandler.EXPECT().SetLogLevel(ctx, doguList.Items[0], "INFO").Return(nil).Once()
+		doguLevelHandler.EXPECT().SetLogLevel(ctx, &doguList.Items[0], "INFO").Return(nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("DEBUG", nil)
 
 		// - set log level
-		doguLevelHandler.EXPECT().SetLogLevel(ctx, doguList.Items[1], "WARN").Return(nil)
+		doguLevelHandler.EXPECT().SetLogLevel(ctx, &doguList.Items[1], "WARN").Return(nil)
 
 		debugModeClient.EXPECT().AddOrUpdateFailed(ctx, cr, false, "Reconcilation Successfull", "Failed").Return(cr, nil).Once()
 
@@ -1219,8 +1223,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1261,8 +1265,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -1281,16 +1285,16 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("DEBUG", nil).Once()
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("DEBUG", nil).Once()
 
 		// - set log level
-		doguLevelHandler.EXPECT().SetLogLevel(ctx, doguList.Items[0], "INFO").Return(nil).Once()
+		doguLevelHandler.EXPECT().SetLogLevel(ctx, &doguList.Items[0], "INFO").Return(nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("DEBUG", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("DEBUG", nil)
 
 		// - set log level
-		doguLevelHandler.EXPECT().SetLogLevel(ctx, doguList.Items[1], "WARN").Return(nil)
+		doguLevelHandler.EXPECT().SetLogLevel(ctx, &doguList.Items[1], "WARN").Return(nil)
 
 		// when
 		reconcile, err := dmc.Reconcile(ctx, request)
@@ -1305,8 +1309,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1370,8 +1374,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -1390,10 +1394,10 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("INFO", nil).Once()
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("INFO", nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("WARN", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("WARN", nil)
 
 		// - delete config map
 		configMapClient.EXPECT().Delete(ctx, "debugmode-state", metav1.DeleteOptions{}).Return(nil)
@@ -1435,7 +1439,7 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1504,7 +1508,7 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1587,7 +1591,7 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1671,7 +1675,7 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1735,8 +1739,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -1774,8 +1778,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1841,8 +1845,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -1861,10 +1865,10 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("INFO", nil).Once()
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("INFO", nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("WARN", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("WARN", nil)
 
 		// - delete config map
 		configMapClient.EXPECT().Delete(ctx, "debugmode-state", metav1.DeleteOptions{}).Return(assert.AnError)
@@ -1889,8 +1893,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -1954,8 +1958,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -1974,10 +1978,10 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("INFO", nil).Once()
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("INFO", nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("WARN", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("WARN", nil)
 
 		// - delete config map
 		configMapClient.EXPECT().Delete(ctx, "debugmode-state", metav1.DeleteOptions{}).Return(nil)
@@ -2017,8 +2021,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
-		doguLevelHandler.EXPECT().Kind().Return("dogu")
+		doguLevelHandler := newV2LogLevelHandler(t)
+		doguLevelHandler.EXPECT().Kind(mock.Anything).Return("dogu")
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2082,8 +2086,8 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 
 		// - iterate dogu list
 
-		doguList := &v2.DoguList{
-			Items: []v2.Dogu{
+		doguList := &v3beta1.DoguList{
+			Items: []v3beta1.Dogu{
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "doguA",
@@ -2102,10 +2106,10 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(doguList, nil)
 
 		// - doguA
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[0]).Return("INFO", nil).Once()
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[0]).Return("INFO", nil).Once()
 
 		// - doguB
-		doguLevelHandler.EXPECT().GetLogLevel(ctx, doguList.Items[1]).Return("WARN", nil)
+		doguLevelHandler.EXPECT().GetLogLevel(ctx, &doguList.Items[1]).Return("WARN", nil)
 
 		// - delete config map
 		configMapClient.EXPECT().Delete(ctx, "debugmode-state", metav1.DeleteOptions{}).Return(nil)
@@ -2152,7 +2156,7 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2192,7 +2196,7 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2340,6 +2344,147 @@ func Test_DebugModeReconciler_DeactivateDebugMode(t *testing.T) {
 	})
 }
 
+func Test_DebugModeReconciler_V3Dogus(t *testing.T) {
+	t.Run("raises and restores the log levels of v2 and v3 dogus", func(t *testing.T) {
+		original := map[string]map[string]string{
+			"info":      {"mainLogLevel": "info", "other": "value"},
+			"trace":     {"mainLogLevel": "trace"},
+			"uppercase": {"mainLogLevel": "DEBUG"},
+			"mixedcase": {"mainLogLevel": "Debug"},
+			"unset":     {"other": "value"},
+		}
+		var dogus []runtime.Object
+		for name, values := range original {
+			dogus = append(dogus, v3Dogu(name, supportedDescriptor, values))
+		}
+		cluster := &debugModeCluster{
+			cr:        debugModeEndingIn(time.Hour),
+			doguNames: []string{"cas"},
+			levels:    map[string]string{"cas": "WARN"},
+			v3:        fake.NewSimpleClientset(dogus...),
+		}
+
+		// the second run must not overwrite the stored levels with the raised ones
+		for range 2 {
+			_, err := cluster.reconcile(t)
+			require.NoError(t, err)
+		}
+
+		assert.Equal(t, k8sCRLib.DebugModeStatusWaitForRollback, cluster.cr.Status.Phase)
+		assert.Equal(t, map[string]string{"cas": "DEBUG"}, cluster.levels)
+		assert.Equal(t, map[string]map[string]string{
+			"info":      {"mainLogLevel": "debug", "other": "value"},
+			"trace":     {"mainLogLevel": "debug"},
+			"uppercase": {"mainLogLevel": "debug"},
+			"mixedcase": {"mainLogLevel": "debug"},
+			"unset":     {"mainLogLevel": "debug", "other": "value"},
+		}, cluster.mappedValues(t))
+		assert.Equal(t, map[string]string{
+			"dogu.cas":          "WARN",
+			"dogu-v3.info":      "info",
+			"dogu-v3.trace":     "trace",
+			"dogu-v3.uppercase": "DEBUG",
+			"dogu-v3.mixedcase": "Debug",
+			"dogu-v3.unset":     "",
+		}, cluster.state)
+
+		cluster.cr.Spec.DeactivateTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
+		for range 2 {
+			_, err := cluster.reconcile(t)
+			require.NoError(t, err)
+		}
+
+		assert.Equal(t, k8sCRLib.DebugModeStatusCompleted, cluster.cr.Status.Phase)
+		assert.Equal(t, map[string]string{"cas": "WARN"}, cluster.levels)
+		assert.Equal(t, original, cluster.mappedValues(t))
+		assert.Nil(t, cluster.state)
+	})
+	t.Run("skips v3 dogus without support for the log level", func(t *testing.T) {
+		original := map[string]map[string]string{
+			"installing":  nil,
+			"invalid":     {"mainLogLevel": "info"},
+			"unsupported": {"mainLogLevel": "info"},
+		}
+		cluster := &debugModeCluster{
+			cr:        debugModeEndingIn(time.Hour),
+			doguNames: []string{"cas"},
+			levels:    map[string]string{"cas": "INFO"},
+			v3: fake.NewSimpleClientset(
+				v3Dogu("installing", "", original["installing"]),
+				v3Dogu("invalid", "{", original["invalid"]),
+				v3Dogu("unsupported", `{"ConfigurableKeys":["other"]}`, original["unsupported"]),
+			),
+		}
+
+		for range 2 {
+			_, err := cluster.reconcile(t)
+			require.NoError(t, err)
+		}
+
+		assert.Equal(t, k8sCRLib.DebugModeStatusWaitForRollback, cluster.cr.Status.Phase)
+		assert.Equal(t, map[string]string{"cas": "DEBUG"}, cluster.levels)
+		assert.Equal(t, original, cluster.mappedValues(t))
+		assert.Equal(t, map[string]string{"dogu.cas": "INFO"}, cluster.state)
+	})
+	t.Run("logs a warning with the reason for skipped v3 dogus", func(t *testing.T) {
+		cluster := &debugModeCluster{
+			cr: debugModeEndingIn(time.Hour),
+			v3: fake.NewSimpleClientset(v3Dogu("jenkins", `{"ConfigurableKeys":["other"]}`, nil)),
+		}
+		var messages []string
+		logger := funcr.New(func(_, args string) { messages = append(messages, args) }, funcr.Options{})
+		ctx := ctrl.LoggerInto(t.Context(), logger)
+
+		_, err := NewDebugModeReconciler(cluster.debugModeClient(t), cluster.doguClient(t), cluster.configMapClient(t), cluster.logLevelHandler(t)).
+			Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "debug-mode"}})
+
+		require.NoError(t, err)
+		// the logger maps warnings to level -1
+		assert.Contains(t, strings.Join(messages, "\n"), `"level"=-1 "msg"="Skip raising log level for dogu-v3 'jenkins': dogu descriptor does not name mainLogLevel as configurable key"`)
+	})
+	t.Run("resets v3 dogus even if the descriptor no longer supports the log level", func(t *testing.T) {
+		cluster := &debugModeCluster{
+			cr: debugModeEndingIn(-time.Hour),
+			v3: fake.NewSimpleClientset(
+				v3Dogu("missing", "", map[string]string{"mainLogLevel": "debug"}),
+				v3Dogu("unsupported", `{"ConfigurableKeys":["other"]}`, map[string]string{"mainLogLevel": "debug"}),
+			),
+			state: map[string]string{"dogu-v3.missing": "warn", "dogu-v3.unsupported": "error"},
+		}
+
+		for range 2 {
+			_, err := cluster.reconcile(t)
+			require.NoError(t, err)
+		}
+
+		assert.Equal(t, k8sCRLib.DebugModeStatusCompleted, cluster.cr.Status.Phase)
+		assert.Equal(t, map[string]map[string]string{
+			"missing":     {"mainLogLevel": "warn"},
+			"unsupported": {"mainLogLevel": "error"},
+		}, cluster.mappedValues(t))
+	})
+	t.Run("does not transfer the log level of a v2 dogu to the migrated v3 dogu", func(t *testing.T) {
+		cluster := &debugModeCluster{
+			cr:        debugModeEndingIn(time.Hour),
+			doguNames: []string{"cas"},
+			levels:    map[string]string{"cas": "ERROR"},
+		}
+		_, err := cluster.reconcile(t)
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{"dogu.cas": "ERROR"}, cluster.state)
+
+		// the dogu is migrated while the debug mode is active
+		cluster.doguNames = nil
+		cluster.v3 = fake.NewSimpleClientset(v3Dogu("cas", supportedDescriptor, map[string]string{"mainLogLevel": "info"}))
+		cluster.cr.Spec.DeactivateTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
+		_, err = cluster.reconcile(t)
+
+		require.NoError(t, err)
+		assert.Equal(t, k8sCRLib.DebugModeStatusCompleted, cluster.cr.Status.Phase)
+		assert.Equal(t, map[string]map[string]string{"cas": {"mainLogLevel": "info"}}, cluster.mappedValues(t))
+	})
+}
+
 func Test_DebugModeReconciler_ReconcileFailedCondition(t *testing.T) {
 	ctx := t.Context()
 	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "my-debug-mode"}}
@@ -2437,7 +2582,7 @@ func Test_DebugModeReconciler_ReconcileFailedCondition(t *testing.T) {
 		debugModeClient.EXPECT().
 			AddOrUpdateLogLevelsSet(ctx, crWithPhase, false, "Deactivating Debug-Mode in progress", string(k8sCRLib.DebugModeStatusRollback)).
 			Return(crWithRollbackCondition, nil)
-		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(&v2.DoguList{}, nil)
+		doguClient.EXPECT().List(ctx, metav1.ListOptions{}).Return(&v3beta1.DoguList{}, nil)
 		configMapClient.EXPECT().Delete(ctx, DEFAULT_CM_NAME, metav1.DeleteOptions{}).Return(nil)
 		debugModeClient.EXPECT().
 			AddOrUpdateLogLevelsSet(ctx, crWithRollbackCondition, false, "Debug-Mode deactivated", string(k8sCRLib.DebugModeStatusCompleted)).
@@ -2462,7 +2607,7 @@ func Test_DebugModeReconciler_Setup(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2493,7 +2638,7 @@ func Test_DebugModeReconciler_isCompleted(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2520,7 +2665,7 @@ func Test_DebugModeReconciler_isCompleted(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2547,7 +2692,7 @@ func Test_DebugModeReconciler_isCompleted(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2570,7 +2715,7 @@ func Test_DebugModeReconciler_isCompleted(t *testing.T) {
 		doguClient := newMockDoguInterface(t)
 		configMapClient := newMockConfigurationMap(t)
 
-		doguLevelHandler := NewMockLogLevelHandler(t)
+		doguLevelHandler := newV2LogLevelHandler(t)
 
 		dmc := NewDebugModeReconciler(
 			debugModeClient,
@@ -2594,6 +2739,8 @@ type debugModeCluster struct {
 	cr        *k8sCRLib.DebugMode
 	doguNames []string
 	levels    map[string]string
+	// v3 holds the v3 dogus, nil if there are none. Their log level is part of the resource.
+	v3 *fake.Clientset
 	// state is the data of the state config map, nil if the config map does not exist.
 	state map[string]string
 
@@ -2653,12 +2800,55 @@ func (c *debugModeCluster) debugModeClient(t *testing.T) *mockDebugModeInterface
 
 func (c *debugModeCluster) doguClient(t *testing.T) *mockDoguInterface {
 	client := newMockDoguInterface(t)
-	list := &v2.DoguList{}
+	list := &v3beta1.DoguList{}
 	for _, name := range c.doguNames {
-		list.Items = append(list.Items, v2.Dogu{ObjectMeta: metav1.ObjectMeta{Name: name}})
+		list.Items = append(list.Items, v3beta1.Dogu{ObjectMeta: metav1.ObjectMeta{Name: name}})
+	}
+	if c.v3 != nil {
+		v3Dogus, err := c.v3.DoguV3beta1().Dogus("ecosystem").List(t.Context(), metav1.ListOptions{})
+		require.NoError(t, err)
+		list.Items = append(list.Items, v3Dogus.Items...)
 	}
 	client.EXPECT().List(mock.Anything, mock.Anything).Return(list, nil).Maybe()
 	return client
+}
+
+func (c *debugModeCluster) logLevelHandlerV3() LogLevelHandler {
+	if c.v3 == nil {
+		return loglevel.NewDoguV3LogLevelHandler(nil)
+	}
+	return loglevel.NewDoguV3LogLevelHandler(c.v3.DoguV3beta1().Dogus("ecosystem"))
+}
+
+// mappedValues returns the mapped values of all v3 dogus by dogu name.
+func (c *debugModeCluster) mappedValues(t *testing.T) map[string]map[string]string {
+	t.Helper()
+	dogus, err := c.v3.DoguV3beta1().Dogus("ecosystem").List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	values := map[string]map[string]string{}
+	for _, dogu := range dogus.Items {
+		values[dogu.Name] = dogu.Spec.MappedValues
+	}
+	return values
+}
+
+const supportedDescriptor = `{"ConfigurableKeys":["mainLogLevel"]}`
+
+func v3Dogu(name string, descriptor string, mappedValues map[string]string) *v3beta1.Dogu {
+	return &v3beta1.Dogu{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ecosystem"},
+		Spec:       v3beta1.DoguSpec{DoguApiVersion: v3beta1.DoguApiVersionV3, MappedValues: mappedValues},
+		Status:     v3beta1.DoguStatus{Descriptor: descriptor},
+	}
+}
+
+// newV2LogLevelHandler creates a mock that decides like the handler for v2 dogus, but has no log levels.
+func newV2LogLevelHandler(t *testing.T) *MockLogLevelHandler {
+	v2Handler := loglevel.NewDoguV2LogLevelHandler(nil)
+	handler := NewMockLogLevelHandler(t)
+	handler.EXPECT().CheckSupport(mock.Anything).RunAndReturn(v2Handler.CheckSupport).Maybe()
+	handler.EXPECT().RaisedLogLevel(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(v2Handler.RaisedLogLevel).Maybe()
+	return handler
 }
 
 func (c *debugModeCluster) configMapClient(t *testing.T) *mockConfigurationMap {
@@ -2704,20 +2894,24 @@ func (c *debugModeCluster) configMapClient(t *testing.T) *mockConfigurationMap {
 	return client
 }
 
-func (c *debugModeCluster) logLevelHandler(t *testing.T) *MockLogLevelHandler {
-	handler := NewMockLogLevelHandler(t)
-	handler.EXPECT().Kind().Return("dogu").Maybe()
+func (c *debugModeCluster) logLevelHandler(t *testing.T) LogLevelHandler {
+	return loglevel.NewDoguLogLevelHandler(c.logLevelHandlerV2(t), c.logLevelHandlerV3())
+}
+
+func (c *debugModeCluster) logLevelHandlerV2(t *testing.T) *MockLogLevelHandler {
+	handler := newV2LogLevelHandler(t)
+	handler.EXPECT().Kind(mock.Anything).Return("dogu").Maybe()
 	handler.EXPECT().GetLogLevel(mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, element any) (string, error) {
-			name := element.(v2.Dogu).Name
+		func(_ context.Context, dogu *v3beta1.Dogu) (string, error) {
+			name := dogu.Name
 			if err := c.getLevelErrs[name]; err != nil {
 				return "", err
 			}
 			return c.levels[name], nil
 		}).Maybe()
 	handler.EXPECT().SetLogLevel(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, element any, level string) error {
-			name := element.(v2.Dogu).Name
+		func(_ context.Context, dogu *v3beta1.Dogu, level string) error {
+			name := dogu.Name
 			if err := c.setLevelErrs[name]; err != nil {
 				return err
 			}
